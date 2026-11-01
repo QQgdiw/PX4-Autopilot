@@ -32,6 +32,10 @@
  ****************************************************************************/
 
 #include "log_writer_file.h"
+#include <px4_boardconfig.h>
+#if defined(CONFIG_MODULES_REMOTE_MAINTENANCE)
+#include <lib/remote_maintenance/LogFiles.hpp>
+#endif
 #include "messages.h"
 
 #include <fcntl.h>
@@ -583,7 +587,14 @@ LogWriterFile::LogFileBuffer::LogFileBuffer(size_t log_buffer_desired_size, size
 LogWriterFile::LogFileBuffer::~LogFileBuffer()
 {
 	if (_fd >= 0) {
-		close(_fd);
+		const int result = close(_fd);
+#if defined(CONFIG_MODULES_REMOTE_MAINTENANCE)
+
+		if (result == 0) { remote_maintenance::log_files().closed(this); }
+
+#else
+		(void)result;
+#endif
 	}
 
 	free(_buffer);
@@ -635,11 +646,18 @@ size_t LogWriterFile::LogFileBuffer::get_read_ptr(void **ptr, bool *is_part)
 
 bool LogWriterFile::LogFileBuffer::start_log(const char *filename)
 {
+#if defined(CONFIG_MODULES_REMOTE_MAINTENANCE)
+	remote_maintenance::log_files().opening(this, filename);
+#endif
 	_fd = ::open(filename, O_CREAT | O_WRONLY, PX4_O_MODE_666);
 	_had_write_error.store(false);
 
 	if (_fd < 0) {
-		PX4_ERR("Can't open log file %s, errno: %d", filename, errno);
+		const int open_error = errno;
+#if defined(CONFIG_MODULES_REMOTE_MAINTENANCE)
+		remote_maintenance::log_files().closed(this);
+#endif
+		PX4_ERR("Can't open log file %s, errno: %d", filename, open_error);
 		return false;
 	}
 
@@ -667,7 +685,14 @@ bool LogWriterFile::LogFileBuffer::start_log(const char *filename)
 
 		if (_buffer == nullptr) {
 			PX4_ERR("Can't create log buffer");
-			::close(_fd);
+			const int result = ::close(_fd);
+#if defined(CONFIG_MODULES_REMOTE_MAINTENANCE)
+
+			if (result == 0) { remote_maintenance::log_files().closed(this); }
+
+#else
+			(void)result;
+#endif
 			_fd = -1;
 			return false;
 		}
@@ -712,6 +737,9 @@ void LogWriterFile::LogFileBuffer::close_file()
 			PX4_WARN("closing log file failed (%i)", errno);
 
 		} else {
+#if defined(CONFIG_MODULES_REMOTE_MAINTENANCE)
+			remote_maintenance::log_files().closed(this);
+#endif
 			PX4_INFO("closed logfile, bytes written: %zu", _total_written);
 		}
 	}

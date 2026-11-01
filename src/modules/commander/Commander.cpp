@@ -39,6 +39,8 @@
  */
 
 #include "Commander.hpp"
+#include <lib/remote_maintenance/Guard.hpp>
+#include <sys/stat.h>
 #include "HybridOffboardGuard.hpp"
 
 /* commander module headers */
@@ -538,6 +540,11 @@ static constexpr const char *arm_disarm_reason_str(arm_disarm_reason_t calling_r
 
 transition_result_t Commander::arm(arm_disarm_reason_t calling_reason, bool run_preflight_checks)
 {
+	// Includes force-arm and RC/action requests; the network worker cannot clear it.
+	if (remote_maintenance::guard().blocked()) {
+		return TRANSITION_DENIED;
+	}
+
 	if (isArmed()) {
 		return TRANSITION_NOT_CHANGED;
 	}
@@ -762,6 +769,16 @@ Commander::handle_command(const vehicle_command_s &cmd)
 
 	/* result of the command */
 	unsigned cmd_result = vehicle_command_ack_s::VEHICLE_CMD_RESULT_UNSUPPORTED;
+
+	if (remote_maintenance::guard().blocked()
+	    && (cmd.command == vehicle_command_s::VEHICLE_CMD_PREFLIGHT_REBOOT_SHUTDOWN
+		|| cmd.command == vehicle_command_s::VEHICLE_CMD_PREFLIGHT_CALIBRATION
+		|| cmd.command == vehicle_command_s::VEHICLE_CMD_PREFLIGHT_STORAGE
+		|| cmd.command == vehicle_command_s::VEHICLE_CMD_ACTUATOR_TEST
+		|| cmd.command == vehicle_command_s::VEHICLE_CMD_DO_SET_ACTUATOR)) {
+		answer_command(cmd, vehicle_command_ack_s::VEHICLE_CMD_RESULT_TEMPORARILY_REJECTED);
+		return true;
+	}
 
 	/* request to set different system mode */
 	switch (cmd.command) {
@@ -1850,6 +1867,22 @@ void Commander::updateParameters()
 
 void Commander::run()
 {
+	int32_t maintenance_lock = 0;
+	const param_t maintenance_param = param_find("RM_LOCK");
+
+	if (maintenance_param != PARAM_INVALID) {
+		struct stat marker {};
+		int32_t maintenance_enabled = 0;
+		param_get(param_find("RM_EN"), &maintenance_enabled);
+		const int marker_result = stat("/fs/microsd/maintenance/locked", &marker);
+		const int marker_error = errno;
+
+		if (param_get(maintenance_param, &maintenance_lock) != PX4_OK || maintenance_lock != 0
+		    || marker_result == 0 || (maintenance_enabled && marker_error != ENOENT)) {
+			remote_maintenance::guard().request();
+		}
+	}
+
 	/* initialize */
 	led_init();
 	buzzer_init();
@@ -1881,6 +1914,11 @@ void Commander::run()
 	arm_auth_init(&_mavlink_log_pub, &_vehicle_status.system_id);
 
 	while (!should_exit()) {
+		// Acknowledge on the same task that owns arm(). This closes the race
+		// between the worker's disarmed observation and a concurrent arm request.
+		if (remote_maintenance::guard().blocked() && !isArmed()) {
+			remote_maintenance::guard().acknowledge(remote_maintenance::Guard::Commander);
+		}
 
 		perf_begin(_loop_perf);
 

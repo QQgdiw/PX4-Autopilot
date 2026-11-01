@@ -1,4 +1,13 @@
-# Test Workspace State
+# 当前工作树：feature/testc4-remote-maintenance
+
+当前开发为ZEROONE_X6远程维护，基线`f3ff97f763...`。见本文末尾本次任务条目及
+[RM01合同](../docs/hybrid/remote-maintenance-agent-contract.zh-CN.md)。以下旧记录为历史，不是当前分支名。
+
+本次软件验证：29项Python、两组C++测试及177/177 CTest通过，hybrid固件构建通过。
+参见[NX交接](../docs/hybrid/remote-maintenance-nx-handoff.zh-CN.md)及
+[当前工作记录](REMOTE_MAINTENANCE_WORK.md)。实机/USB/DDS共存验收尚未完成。
+
+## 历史：Test Workspace State
 
 - 2026-10-29: FRD EV AUTO_LAND fixed-heading repair implemented and reproduced
   before modification. VehicleLocalPosition v1 adds heading_good_for_local_control;
@@ -422,3 +431,12 @@ This directory records the status of testing for `debug/testc1-v1.16.1`.
   See `docs/hybrid/motor-output-scheduling.zh-CN.md` for evidence and mandatory
   propeller-free frame-rate/cold-start/load acceptance. Hardware recovery has
   not been demonstrated in this environment.
+# 当前独立任务：ZEROONE_X6 远程维护
+
+- 工作树：`/home/crocodile/workspaces/px4/worktrees/testc4-remote-maintenance`
+- 分支：`feature/testc4-remote-maintenance`，起点 `f3ff97f76322d4c94752109c3b41d861f85ff50b`。
+- 本分支新增RM01认证TCP日志导出、跨重启维护锁和NX应用区更新适配；不修改原调试分支。
+- 当前合同：[远程维护接口](../docs/hybrid/remote-maintenance-agent-contract.zh-CN.md)。
+- 仅构建`zeroone_x6_hybrid`；不更新BOOT/Bootloader/OTP，不远程操作实机。
+- 新接口默认关闭；NX任务监督器、实际USB身份、带电/断电恢复验收需用户与NX Agent完成。
+- 本节之前是继承的历史状态；不能据其中旧分支名覆盖本任务基线。

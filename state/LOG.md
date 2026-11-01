@@ -1,5 +1,7 @@
 # Test Log
 
+当前分支`feature/testc4-remote-maintenance`。2026-11-01远程维护记录见文末；下列旧版本结论不自动适用于新功能。
+
 ## 2026-10-29 FRD local-heading release publication
 
 - Pushed firmware source 2f04e0cf2aa7b6c4a2a8588d6fd1b8d4b9a92512 to
@@ -1864,3 +1866,23 @@
   Local build/test logs are excluded; the pre-commit firmware hash above remains
   the identifier for the previously generated binary. Hardware acceptance is
   still pending. No confirmed Issue/PR number is available to reference.
+# 2026-11-01：独立远程维护开发
+
+- 远端`feature/testc4-rover-tuning`与本地起点均为`f3ff97f763...`；没有回退到历史实机提交。
+- 保留MAVLink与px4_msgs现有锚点，新增独立RM01；不增加以太网MAVLink，不改DDS控制。
+- 升级使用现有USB Bootloader应用区协议，禁止通用force/full-erase及OTP操作。
+- 不以NX网页状态代替FC维护锁；NX必须fence所有任务生产者并提供受信receipt。
+- 退出维护必须显式授权并重启，不能在原进程恢复缓存命令；刷写完成不等于DDS健康。
+- PX4编译禁用线程安全局部静态初始化，跨任务维护锁需常量初始化，避免首次调用竞态。
+- 新板构建使用NuttX C++运行库，不能直接引入`<atomic>`；服务采用PX4原子封装，
+  核心锁采用锁自由GCC原子操作及常量初始化。
+- 主机最终验证：SHA256/HMAC已知向量、锁/日志登记、真实uORB类型准入检查通过；
+  29项NX协议/包校验/续传/模拟刷写测试通过。
+- Linux全量测试碰到基线HX8 EAGAIN/EWOULDBLOCK重复表达式编译错误，保留原语义
+  用条件编译修复。首次177项执行中仅sitl-dataman超时，单独重跑与最终全量均通过；
+  首次失败与复跑日志均保存在`build/remote-maintenance-evidence/`，不将其原因断言为已定位。
+- 最终`make tests`177/177通过，目标构建成功；FLASH提交前1,884,060字节/95.83%。
+  提交后重建包和SHA256另存发行记录，避免交付仍嵌入旧提交的二进制。
+- 尚未进行任何实机刷写/重启/吞吐或USB验收；NX生产任务监督、消息健康检查待对端接入。
+
+本节之前为继承的历史记录。

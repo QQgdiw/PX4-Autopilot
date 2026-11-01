@@ -1,4 +1,5 @@
 #include "Hx8UartServo.hpp"
+#include <lib/remote_maintenance/Guard.hpp>
 
 #include <cerrno>
 #include <cmath>
@@ -403,7 +404,11 @@ void Hx8UartServo::receive()
 	const ssize_t bytes_read = read(_fd, buffer, sizeof(buffer));
 
 	if (bytes_read < 0) {
-		if (errno != EAGAIN && errno != EWOULDBLOCK) {
+		if (errno != EAGAIN
+#if EWOULDBLOCK != EAGAIN
+		    && errno != EWOULDBLOCK
+#endif
+		   ) {
 			_controller.notifyTransportError();
 		}
 
@@ -697,7 +702,8 @@ int Hx8UartServo::consume_commissioning_terminal()
 void Hx8UartServo::process_commissioning_request(uint64_t now)
 {
 	const auto state = static_cast<CommissioningState>(_commissioning_state.load());
-	const bool unsafe = _armed.armed || _armed.prearmed || _armed.lockdown || _armed.manual_lockdown
+	const bool unsafe = remote_maintenance::guard().blocked() || _armed.armed || _armed.prearmed || _armed.lockdown
+			    || _armed.manual_lockdown
 			    || _armed.force_failsafe;
 
 	if (state == CommissioningState::CancelRequested) {
@@ -977,7 +983,7 @@ void Hx8UartServo::Run()
 				   || _command.type == hx8_servo_command_s::COMMAND_HOLD
 				   || _command.type == hx8_servo_command_s::COMMAND_GEAR_MOVE
 				   || _command.type == hx8_servo_command_s::COMMAND_GEAR_HOLD) {
-				if (!valid_motion_command(_command)) {
+				if (remote_maintenance::guard().blocked() || !valid_motion_command(_command)) {
 					PX4_ERR("local motion reject seq=%" PRIu32 " target=%.3f endpoints=%.3f/%.3f "
 						"id=%u/%u time=%u/%u acc=%u/%u dec=%u/%u power=%u/%u trans=%.3f",
 						_command.sequence, (double)_command.target_angle_deg, (double)_quad_angle_deg,
@@ -1027,6 +1033,7 @@ void Hx8UartServo::Run()
 				_hx65_controller.requestRelease(_hx65_command.sequence);
 
 			} else if (_hx65_command.type == hx65_servo_command_s::COMMAND_MOVE_PAIR
+				   && !remote_maintenance::guard().blocked()
 				   && !_armed.armed && !_armed.lockdown && !_armed.manual_lockdown && !_armed.force_failsafe
 				   && valid_hx65_motion_command(_hx65_command)) {
 				const hx65::PairCommand command {_hx65_command.timestamp, _hx65_command.sequence,

@@ -1,0 +1,5 @@
+menuconfig MODULES_REMOTE_MAINTENANCE
+	bool "remote_maintenance"
+	default n
+	help
+	  Authenticated, read-only Ethernet log export and application update handoff.

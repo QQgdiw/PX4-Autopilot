@@ -5,6 +5,7 @@
  ****************************************************************************/
 
 #include "hybridCheck.hpp"
+#include <lib/remote_maintenance/Guard.hpp>
 
 #include <cmath>
 
@@ -84,6 +85,14 @@ bool isStableAndSafe(const hybrid_vehicle_status_s &status)
 void HybridChecks::checkAndReport(const Context &context, Report &reporter)
 {
 	if (!context.status().is_quad_rover) {
+		return;
+	}
+
+	if (remote_maintenance::guard().blocked()) {
+		reporter.armingCheckFailure(NavModes::All, health_component_t::system,
+					    events::ID("check_remote_maintenance"), events::Log::Error,
+					    "Remote maintenance interlock active; reboot required to exit");
+		reporter.clearCanRunBits(NavModes::All);
 		return;
 	}
 

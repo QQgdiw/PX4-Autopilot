@@ -39,6 +39,13 @@ rover_differential start
 # 4. Custom Hybrid Arbiter (The Multiplexer/Hijacker)
 hybrid_vehicle_control start
 
+# Disabled by default; no UDP/MAVLink endpoint is added. Missing provisioning
+# fails closed. RM_LOCK is enforced by Commander even if this service fails.
+if param greater -s RM_EN 0
+then
+	remote_maintenance start
+fi
+
 # rc.serial has already started hx8_uart_servo from HX8_SER_CFG.  Do not start
 # it a second time here; only query it when the HX8 backend is selected.
 if param compare HYB_ACT_TYPE 1

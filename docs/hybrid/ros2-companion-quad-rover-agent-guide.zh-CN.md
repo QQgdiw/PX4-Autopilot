@@ -515,3 +515,13 @@ HX 执行器故障路径。
 `PX4-Autopilot-change1_v1.16.1/docs/hybrid/ros2-companion-quad-rover-agent-guide.md`
 作为当前机载开发入口。旧文件仅可用于历史对照，不得继续使用其中的旧 PX4、
 MAVLink 或未固定 `px4_msgs`版本锚点。
+
+# 远程维护补充（2026-11-01，独立功能分支）
+
+`feature/testc4-remote-maintenance`新增RM01 TCP日志导出与应用更新交接，详见
+[远程维护Agent合同](remote-maintenance-agent-contract.zh-CN.md)。它不改变本文DDS/
+MAVLink消息定义，不新增以太网MAVLink。
+NX维护后端必须先停止并禁止所有新运动任务，再取得飞控维护锁；维护期间ROS监督器
+不得仅凭Hybrid推进就绪字段继续放行任务。升级完成必须验证本合同的DDS消息锚点、
+时间同步和新鲜状态，不能仅凭MAVLink心跳恢复认定成功。该功能默认关闭，真实设备
+身份、USB及带电验收另行完成。

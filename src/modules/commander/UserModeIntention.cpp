@@ -33,6 +33,7 @@
 
 
 #include "UserModeIntention.hpp"
+#include <lib/remote_maintenance/Guard.hpp>
 
 UserModeIntention::UserModeIntention(ModuleParams *parent, const vehicle_status_s &vehicle_status,
 				     const HealthAndArmingChecks &health_and_arming_checks, ModeChangeHandler *handler)
@@ -45,6 +46,10 @@ bool UserModeIntention::change(uint8_t user_intended_nav_state, ModeChangeSource
 			       bool force)
 {
 	_ever_had_mode_change = true;
+
+	if (remote_maintenance::guard().blocked()) {
+		return false;
+	}
 
 	if (_handler) {
 		// If a replacement mode is selected, select the internal one instead. The replacement will be selected after.

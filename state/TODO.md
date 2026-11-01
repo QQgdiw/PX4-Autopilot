@@ -1,4 +1,6 @@
-# Current Task
+# Current Task: Remote Maintenance
+
+当前任务清单见文件末尾2026-11-01条目。下面的FRD及先前任务记录保留为历史证据。
 
 ## 2026-10-29 FRD external-vision AUTO_LAND heading
 
@@ -630,3 +632,15 @@
       fixes with their tests and documentation, excluding local build logs.
 - [ ] Companion agent reviews the published checkpoint; powered acceptance
       remains separate from source publication and automated tests.
+# 当前任务：远程维护（2026-11-01）
+
+- [x] 核对远端基线并建立独立工作树与功能分支。
+- [x] 应用只读TCP服务、认证/会话、防误拼接、活动日志识别。
+- [x] Commander/Hybrid/执行器维护锁、持久锁、仅既有Bootloader交接。
+- [x] 最小NX日志客户端、受信包准入及仅应用区刷写执行器。
+- [x] RM01协议说明与NX责任边界。
+- [x] 完成针对性测试、代码审查、格式与目标构建：29项Python、两组C++、177项CTest通过。
+- [ ] 记录固件大小/FLASH/SHA256，提交并推送新分支，给出交接。
+- [ ] 用户/NX：USB、实际Bootloader、吞吐/DDS共存、安全与断电恢复实测。
+
+本节之前为继承的历史任务。

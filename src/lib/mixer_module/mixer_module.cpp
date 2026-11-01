@@ -32,6 +32,7 @@
  ****************************************************************************/
 
 #include "mixer_module.hpp"
+#include <lib/remote_maintenance/Guard.hpp>
 
 #include <uORB/Publication.hpp>
 #include <px4_platform_common/log.h>
@@ -432,6 +433,15 @@ bool MixingOutput::update()
 
 	// check for actuator test
 	_actuator_test.update(_max_num_outputs, _param_thr_mdl_fac.get());
+
+	if (_actuator_test.inTestMode()) {
+		remote_maintenance::guard().note_test(hrt_absolute_time() / 1000);
+	}
+
+	if (remote_maintenance::guard().blocked()) {
+		_actuator_test.reset();
+		_armed.lockdown = true;
+	}
 
 	// get output values
 	float outputs[MAX_ACTUATORS];

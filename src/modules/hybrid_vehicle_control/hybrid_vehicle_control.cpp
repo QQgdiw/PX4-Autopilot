@@ -31,6 +31,7 @@
  ****************************************************************************/
 
 #include "hybrid_vehicle_control.hpp"
+#include <lib/remote_maintenance/Guard.hpp>
 
 #include <climits>
 #include <cmath>
@@ -508,6 +509,10 @@ void HybridVehicleControl::Run()
 	// management. The watchdog also expires commands if both controllers stop.
 	ScheduleDelayed(OutputWatchdogInterval);
 	_actuator_armed_sub.update(&_actuator_armed);
+	if (remote_maintenance::guard().blocked() && !_actuator_armed.armed) {
+		_manual_commissioning_active = false;
+		remote_maintenance::guard().acknowledge(remote_maintenance::Guard::Hybrid);
+	}
 	const hrt_abstime now = hrt_absolute_time();
 
 	if (!management_due(now)) {
@@ -746,7 +751,8 @@ void HybridVehicleControl::update_state_machine(const TransformationInput &input
 				_startup_probe_first_rc_logged = true;
 			}
 
-			if (_transformation_config_tracker.active().backend != hybrid_control::ActuatorBackend::Hx65
+			if (!remote_maintenance::guard().blocked()
+			    && _transformation_config_tracker.active().backend != hybrid_control::ActuatorBackend::Hx65
 			    && _manual_value_initialized
 			    && fabsf(current_manual_value - _last_manual_value) > 0.5f
 			    && hybrid_control::manualCommissioningPermitted(_transformation_output,
@@ -901,6 +907,18 @@ int HybridVehicleControl::print_status()
 void HybridVehicleControl::request_transition(HybridTarget target, hrt_abstime now,
 		const vehicle_command_s *command_context)
 {
+	if (remote_maintenance::guard().blocked()) {
+		_last_command_result = vehicle_command_ack_s::VEHICLE_CMD_RESULT_TEMPORARILY_REJECTED;
+		// No new private MAVLink enum: generic denial, with the maintenance
+		// reason available through RM01/Commander rather than a false fault code.
+		_last_command_reject_reason = hybrid_vehicle_status_s::REJECT_NONE;
+		_last_command_timestamp = command_context != nullptr ? command_context->timestamp : 0;
+		if (command_context != nullptr && command_context->from_external) {
+			publish_transition_ack(command_context->command, command_context->source_system,
+					       command_context->source_component, _last_command_result, now);
+		}
+		return;
+	}
 	_last_command_timestamp = command_context != nullptr ? command_context->timestamp : 0;
 	const bool mixed_sequence = _transformation_config_tracker.hasActive()
 				    && _transformation_config_tracker.active().backend == hybrid_control::ActuatorBackend::Hx65;
@@ -1321,6 +1339,10 @@ void HybridVehicleControl::publish_servo(hrt_abstime now)
 
 void HybridVehicleControl::publish_hx8_command(hrt_abstime now)
 {
+	if (remote_maintenance::guard().blocked()
+	    && !hybrid_control::isTransformationFaulted(_transformation_output)) {
+		return;
+	}
 	if (!_transformation_config_tracker.hasActive()
 	    || _transformation_config_tracker.active().backend != hybrid_control::ActuatorBackend::Hx8) {
 		return;
@@ -1368,6 +1390,10 @@ void HybridVehicleControl::publish_hx8_command(hrt_abstime now)
 
 void HybridVehicleControl::publish_hx65_command(hrt_abstime now)
 {
+	if (remote_maintenance::guard().blocked()
+	    && !hybrid_control::isTransformationFaulted(_transformation_output)) {
+		return;
+	}
 	if (!_transformation_config_tracker.hasActive()
 	    || _transformation_config_tracker.active().backend != hybrid_control::ActuatorBackend::Hx65) {
 		return;
@@ -1407,6 +1433,11 @@ void HybridVehicleControl::publish_hx65_command(hrt_abstime now)
 
 void HybridVehicleControl::publish_gear_command(hrt_abstime now)
 {
+	// Maintenance was admitted only after a stable sequence. Do not generate
+	// new manual/automatic gear targets while the NX supervisor owns the lock.
+	if (remote_maintenance::guard().blocked()) {
+		return;
+	}
 	if (!_transformation_config_tracker.hasActive()
 	    || _transformation_config_tracker.active().backend != hybrid_control::ActuatorBackend::Hx65) {
 		return;
@@ -1477,6 +1508,13 @@ void HybridVehicleControl::publish_gear_command(hrt_abstime now)
 
 void HybridVehicleControl::publish_motor_outputs(hrt_abstime now)
 {
+	if (remote_maintenance::guard().blocked()) {
+		actuator_motors_s stopped{};
+		stopped.timestamp = now;
+		for (float &control : stopped.control) { control = NAN; }
+		_actuator_motors_final_pub.publish(stopped);
+		return;
+	}
 	_actuator_motors_mc_sub.update(&_mc_motors);
 	_actuator_motors_rover_sub.update(&_rover_motors);
 

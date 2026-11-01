@@ -1,0 +1,24 @@
+# NX administrator template; install only after device commissioning.
+# The backend must restrict instance IDs to [A-Za-z0-9_-]{1,64}, stage files
+# completely, and obtain its shared download/update/task fence BEFORE starting.
+[Unit]
+Description=PX4 application-only update %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/px4-maint/device.env
+WorkingDirectory=/opt/px4/Tools/remote_maintenance
+ExecStart=/usr/bin/python3 /opt/px4/Tools/remote_maintenance/nx_update.py --host ${PX4_HOST} --key /etc/px4-maint/device.key --receipt /run/px4-maint/%i.receipt --package /var/lib/px4-maint/uploads/%i.px4 --manifest /etc/px4-maint/releases/%i.json --uploader /opt/px4/Tools/px_uploader.py --job /var/lib/px4-maint/jobs/%i.json
+# SIGTERM is converted into a cancellation request, not an exception mid-flash.
+# Never implement Web cancellation as systemctl kill or SIGKILL.
+TimeoutStartSec=infinity
+TimeoutStopSec=infinity
+SendSIGKILL=no
+KillSignal=SIGTERM
+KillMode=process
+Restart=no
+NoNewPrivileges=yes
+UMask=0077
+# Exit code zero still means AWAITING_APPLICATION_AND_DDS_HEALTH, NOT SUCCESS.

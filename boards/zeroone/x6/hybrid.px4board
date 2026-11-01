@@ -83,6 +83,7 @@ CONFIG_MODULES_ROVER_DIFFERENTIAL=y
 
 # --- 开启：自定义变形仲裁模块 ---
 CONFIG_MODULES_HYBRID_VEHICLE_CONTROL=y
+CONFIG_MODULES_REMOTE_MAINTENANCE=y
 
 # =======================================================
 # 5. 【减法瘦身】显式关闭不需要的模块
