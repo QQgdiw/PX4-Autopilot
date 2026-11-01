@@ -58,7 +58,9 @@ def validate_package(package, manifest):
         raise MaintenanceError("actual bootloader application layout has not been commissioned")
     desc = json.loads(package_bytes)
     if (desc.get("magic") != "PX4FWv1" or desc.get("board_id") != BOARD
-            or desc.get("image_maxsize") != CAPACITY or desc.get("git_identity") != manifest["firmware_commit"]):
+            or desc.get("image_maxsize") != CAPACITY or desc.get("git_hash") != manifest["firmware_commit"]
+            or len(manifest["firmware_commit"]) != 40
+            or any(c not in "0123456789abcdef" for c in manifest["firmware_commit"])):
         raise MaintenanceError("package metadata does not match approved hybrid application")
     decoder = zlib.decompressobj()
     image = decoder.decompress(base64.b64decode(desc["image"], validate=True), CAPACITY + 1)
@@ -68,7 +70,10 @@ def validate_package(package, manifest):
     sp, reset = struct.unpack_from("<II", image)
     ram = ((0x20000000, 0x20020000), (0x24000000, 0x24080000),
            (0x30000000, 0x30048000), (0x38000000, 0x38010000))
-    if not any(lo < sp <= hi for lo, hi in ram) or sp % 8 or not reset & 1:
+    # NuttX arm_vectors.c emits _ebss + CONFIG_IDLETHREAD_STACKSIZE;
+    # this board's 750-byte idle stack does not promise an aligned vector word.
+    # Validate SRAM bounds, not an invented package alignment requirement.
+    if not any(lo < sp <= hi for lo, hi in ram) or not reset & 1:
         raise MaintenanceError("invalid H7 application vector")
     if not APP_BASE <= (reset & ~1) < APP_BASE + len(image):
         raise MaintenanceError("vector points outside application; BOOT/bootloader images prohibited")

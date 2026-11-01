@@ -20,7 +20,8 @@ class PackageTests(unittest.TestCase):
         self.path = Path(self.directory.name) / "application.px4"
         self.image = struct.pack("<II", 0x20020000, 0x08020009) + b"application" * 10
         self.desc = {"magic": "PX4FWv1", "board_id": 5600, "image_maxsize": nx_update.CAPACITY,
-                     "git_identity": "f" * 40, "image_size": len(self.image),
+                     "git_identity": "testv2_hybird_zeroone-162-gffffffffff",
+                     "git_hash": "f" * 40, "image_size": len(self.image),
                      "image": base64.b64encode(zlib.compress(self.image)).decode()}
         self.manifest = {"board_id": 5600, "application_base": nx_update.APP_BASE,
                          "application_capacity": nx_update.CAPACITY, "maintenance_api": 1,
@@ -43,6 +44,19 @@ class PackageTests(unittest.TestCase):
     def test_valid_application(self):
         _, image = nx_update.validate_package(self.path, self.manifest)
         self.assertEqual(image, self.image)
+
+    def test_nuttx_750_byte_idle_stack_vector(self):
+        image = struct.pack("<II", 0x24018C3A, 0x08020009) + self.image[8:]
+        self.desc["image"] = base64.b64encode(zlib.compress(image)).decode()
+        self.save()
+        _, decoded = nx_update.validate_package(self.path, self.manifest)
+        self.assertEqual(decoded, image)
+
+    def test_stack_outside_sram(self):
+        image = struct.pack("<II", 0x08020000, 0x08020009) + self.image[8:]
+        self.desc["image"] = base64.b64encode(zlib.compress(image)).decode()
+        self.save()
+        self.reject()
 
     def test_wrong_board(self):
         self.desc["board_id"] = 1
@@ -72,7 +86,18 @@ class PackageTests(unittest.TestCase):
         self.reject()
 
     def test_untrusted_commit(self):
-        self.desc["git_identity"] = "a" * 40
+        self.desc["git_hash"] = "a" * 40
+        self.save()
+        self.reject()
+
+    def test_missing_full_commit(self):
+        del self.desc["git_hash"]
+        self.save()
+        self.reject()
+
+    def test_describe_is_not_commit(self):
+        self.manifest["firmware_commit"] = self.desc["git_identity"]
+        self.desc["git_hash"] = self.desc["git_identity"]
         self.save()
         self.reject()
 

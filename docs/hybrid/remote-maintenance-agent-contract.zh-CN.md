@@ -230,7 +230,7 @@ NX执行器 `nx_update.py` 复用本仓库 `Tools/px_uploader.py` 的 identify�
   "maintenance_api": 1,
   "bootloader_layout_verified": true,
   "package_sha256": "实际发布的px4包SHA256",
-  "firmware_commit": "该包记录的完整固件提交",
+  "firmware_commit": "该包git_hash字段中的40位小写完整提交",
   "uploader_sha256": "本次固定Tools/px_uploader.py的SHA256",
   "px4_msgs_tag": "hybrid-rover-v1.16.1-r2",
   "px4_msgs_commit": "3b569db54de24ff3e7311ccb407693975f5601f6",

@@ -3,7 +3,7 @@
 当前开发为ZEROONE_X6远程维护，基线`f3ff97f763...`。见本文末尾本次任务条目及
 [RM01合同](../docs/hybrid/remote-maintenance-agent-contract.zh-CN.md)。以下旧记录为历史，不是当前分支名。
 
-本次软件验证：29项Python、两组C++测试及177/177 CTest通过，hybrid固件构建通过。
+本次软件验证：33项Python、两组C++测试及177/177 CTest通过，hybrid固件构建通过。
 参见[NX交接](../docs/hybrid/remote-maintenance-nx-handoff.zh-CN.md)及
 [当前工作记录](REMOTE_MAINTENANCE_WORK.md)。实机/USB/DDS共存验收尚未完成。
 
