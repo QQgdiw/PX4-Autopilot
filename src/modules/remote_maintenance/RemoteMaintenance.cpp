@@ -9,6 +9,9 @@
 #include "Sha256.hpp"
 #include "Admission.hpp"
 #include "Protocol.hpp"
+#include "ApplicationStage.hpp"
+#include "RamProbe.hpp"
+#include "StorageProbe.hpp"
 #include <lib/remote_maintenance/Guard.hpp>
 #include <lib/remote_maintenance/LogFiles.hpp>
 #include <lib/version/version.h>
@@ -49,7 +52,10 @@ static int client = -1;
 static char opened_path[128] {};
 static uint32_t opened_generation = 0;
 
-enum Operation : uint16_t { Info = 1, Prepare = 2, List = 3, Open = 4, Read = 5, Close = 6, Bootloader = 7, Exit = 8 };
+enum Operation : uint16_t {
+	Info = 1, Prepare = 2, List = 3, Open = 4, Read = 5, Close = 6, Bootloader = 7, Exit = 8,
+	StageBegin = 9, StageData = 10, StageVerify = 11, StageStatus = 12, StageAbort = 13, Probe = 14, MapProbe = 15
+};
 enum Result : uint16_t { Ok = 0, Invalid = 1, Unsafe = 2, Busy = 3, Io = 4, Changed = 5, Unprepared = 6 };
 
 static bool parked()
@@ -96,6 +102,29 @@ static bool transfer_permitted()
 
 	uint32_t generation;
 	return log_files().readable(opened_path, generation) && generation == opened_generation;
+}
+
+static bool stage_permitted()
+{
+	if (stopping.load() || !guard().acknowledged() || !parked()) { return false; }
+
+	pollfd p{client, POLLIN, 0};
+	return poll(&p, 1, 0) == 0; // disconnect, pipelining or any input cancels hashing
+}
+
+static Result stage_result(ApplicationStage::Result result)
+{
+	switch (result) {
+	case ApplicationStage::Result::Ok: return Ok;
+
+	case ApplicationStage::Result::Invalid: return Invalid;
+
+	case ApplicationStage::Result::Busy: return Busy;
+
+	case ApplicationStage::Result::Mismatch: return Changed;
+
+	default: return Io;
+	}
 }
 
 static bool socket_io(int fd, void *buffer, size_t size, bool transmit)
@@ -341,6 +370,7 @@ static void serve(const uint8_t key[32])
 	struct stat original {};
 	bool prepared = false;
 	bool done = false;
+	ApplicationStage stage("/fs/microsd/maintenance");
 
 	while (!done && !stopping.load()) {
 		if (sequence == UINT32_MAX) { break; }
@@ -368,7 +398,8 @@ static void serve(const uint8_t key[32])
 			response_length = snprintf(reinterpret_cast<char *>(data), Block,
 						   "api=1\nboard=5600\napp_base=0x08020000\napp_capacity=1966080\nfirmware=%s\n"
 						   "dds=hybrid-rover-v1.16.1-r2\nlock=%u\nparked=%u\nblock=4096\nrate_ceiling=262144\n"
-						   "transport=tcp-hmac-sha256\nupdate=existing-usb-bootloader-app-only\n",
+						   "transport=tcp-hmac-sha256\nupdate=ethernet-app-staging-only\n"
+						   "app_stage=1\nram_probe=1\nmap_probe=1\napp_install=0\nrecovery=existing-usb-bootloader\n",
 						   px4_firmware_version_string(), unsigned(guard().blocked()), unsigned(parked()));
 
 		} else if (op == Prepare && length == 32) {
@@ -378,7 +409,7 @@ static void serve(const uint8_t key[32])
 
 			for (unsigned i = 0; i < 32; ++i) { nonzero |= data[i] != 0; }
 
-			if (file_fd >= 0) { result = Busy; }
+			if (file_fd >= 0 || stage.receiving()) { result = Busy; }
 
 			else if (!nonzero || !parked()) { result = Unsafe; }
 
@@ -398,11 +429,59 @@ static void serve(const uint8_t key[32])
 		} else if (op == Close && length == 0) {
 			if (file_fd >= 0) { ::close(file_fd); file_fd = -1; }
 
+		} else if (op == StageAbort && length == 0) {
+			stage.abort(); // always release upload resources, even when safety goes stale
+
 		} else if (!prepared) { result = Unprepared; }
 
 		else if (!guard().acknowledged() || !parked()) { result = Unsafe; }
 
-		else if (op == List && length == 4) {
+		else if (op == StageStatus && length == 0) {
+			stage.status(data);
+			response_length = 104;
+
+		} else if (op == StageBegin) {
+			if (file_fd >= 0) { result = Busy; }
+
+			else { result = stage_result(stage.begin(data, length)); }
+
+		} else if (op == StageData && length > 8) {
+			if (get(data, 8) > UINT32_MAX) { result = Invalid; }
+
+			else {
+				result = stage_result(stage.append(get(data, 8), data + 8, length - 8));
+
+				if (result == Ok) { usleep(16000); } // bounded ~250 KiB/s ceiling
+			}
+
+		} else if (op == StageVerify && length == 0) {
+			result = stage_result(stage.verify(stage_permitted));
+
+			if (result == Ok) { stage.status(data); response_length = 104; }
+
+		} else if (stage.receiving()) { result = Busy; }
+
+		else if (op == Probe && length == 0) {
+			if (file_fd >= 0) { result = Busy; }
+
+			else if (!ram_probe(data)) { result = Io; }
+
+			else { response_length = 64; }
+
+		} else if (op == MapProbe && length == 0) {
+			if (file_fd >= 0) { result = Busy; }
+
+			else if (!stage.verified()) { result = Invalid; }
+
+			else {
+				StorageProbe storage(stage_permitted);
+
+				if (storage.verify(stage.descriptor(), data)) { response_length = 56; }
+
+				else { result = Io; }
+			}
+
+		} else if (op == List && length == 4) {
 			response_length = list_files(data, get(data, 4), key, session);
 
 			if (!response_length) { result = Io; }

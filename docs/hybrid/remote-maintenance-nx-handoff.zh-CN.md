@@ -1,5 +1,9 @@
 # ZEROONE_X6 远程维护：NX 开发交接
 
+> 最新要求已改为A路线：日常仅以太网，保留Bootloader，USB只用于人工APP恢复。
+> 请优先阅读[A路线当前能力与接入](remote-maintenance-route-a.zh-CN.md)。新增`nx_stage.py`，
+> 只支持暂存校验/只读RAM探针，`app_install=0`；下文USB后台升级器是历史方案，不是完整网口OTA。
+
 ## 当前版本与边界
 
 - PX4仓库：`QQgdiw/PX4-Autopilot`，新分支`feature/testc4-remote-maintenance`。

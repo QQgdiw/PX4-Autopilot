@@ -1,5 +1,10 @@
 # ZEROONE_X6 远程维护合同 RM01（PX4 / NX Agent）
 
+> 2026-11-03更新：用户已选择A路线，日常APP更新只走以太网，USB仅作人工恢复。
+> 当前实现是[以太网暂存/校验和只读RAM探针](remote-maintenance-route-a.zh-CN.md)，
+> `app_install=0`，完整APP自更新尚未实现。下文第6节USB执行器属于历史在线升级交接方案，
+> 不应作为A路线生产流程部署；它也不适用于APP已损坏时的人工USB恢复。
+
 > 本文件描述新维护接口，不替代飞行/地面控制合同。代码基线是
 > `feature/testc4-rover-tuning@f3ff97f76322d4c94752109c3b41d861f85ff50b`，
 > 实现分支为 `feature/testc4-remote-maintenance`。当前是否已刷到实机必须现场读取
@@ -12,7 +17,8 @@
 
 - 应用阶段：独立的、认证的、只读日志 TCP 协议。**不新增以太网 MAVLink**。
 - 控制链不变：DDS/UDP 8888；现有串口 MAVLink/921600 保留。
-- 更新阶段：NX 本地通过 **USB** 连接既有 Bootloader，只刷应用。
+- 当前A路线：NX经以太网上传应用镜像，飞控暂存并校验；独立RAM安装器尚待实现。
+- 原USB在线升级交接示例保留作历史参考，不能把它当作网口更新的实现。
 - 不支持网口 Bootloader 刷写、不支持通过现有 MAVLink UART 推断刷写串口。
 - 不更新 Bootloader/BOOT、不写 OTP、不暴露任意地址写入/强制跨板/全片擦除。
 - 不改 QGC 仓库。标准 QGC“下载日志/刷固件”按钮不会自动调用 NX 服务。
@@ -148,6 +154,7 @@ op=0x8000，status=0，payload 为原样的 client_random[32]。
 | 6 | CLOSE | 空 | 空；释放当前文件，可作为传输取消 |
 | 7 | BOOTLOADER | NX 已校验应用包 SHA-256[32] | 空；仅代表接受重启，不是升级成功 |
 | 8 | EXIT | NX 健康验证/退出授权 receipt[32] | 空；正常重启退出维护 |
+| 9..15 | A路线扩展 | APP暂存/校验、只读RAM及SD映射探针 | 见[A路线合同](remote-maintenance-route-a.zh-CN.md) |
 
 LIST 记录：`token[32], size:uint64, state:uint8, name_length:uint8, name:ASCII`。
 state=0 可读，1 正在写入或无法安全证明已关闭；next_cursor=0xffffffff 表示结束。
@@ -171,7 +178,7 @@ SHA-256共同防止错误拼接；最后校验失败不能发布为“成功日�
 独立、明确授权的运维操作结束记录，确认文件真正关闭后重新LIST。
 
 BOOTLOADER/EXIT与打开的日志严格互斥；先CLOSE并收到确认。断开连接释放描述符，
-但不清锁。服务第一版无文件上传/任意写/任意命令执行接口。
+但不清锁。A路线仅新增固定维护文件的受控APP暂存，仍无任意文件写入、Flash写入或命令执行接口。
 
 ## 5. NX 最小客户端与后端接入
 
@@ -200,7 +207,7 @@ python3 nx_client.py --host <飞控IP> --key /etc/px4-maint/device.key \
 枚举后重新发现，不能固定假设始终叫ttyACM0。若其他服务占用USB，应先按设备精准
 释放、结束后恢复；现有串口MAVLink/router若未占USB不应被无故重启。
 
-## 6. 仅应用更新：包准入、Bootloader 与阶段
+## 6. 历史USB在线升级交接：包准入、Bootloader 与阶段（非A路线）
 
 源码证据（不是板上核验）：
 

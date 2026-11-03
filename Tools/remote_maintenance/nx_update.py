@@ -36,7 +36,7 @@ def cancellation_signal(_signum, _frame):
     cancel_requested = True  # deliberately NOT an exception during erase/program
 
 
-def validate_package(package, manifest):
+def validate_package(package, manifest, *, staging_only=False):
     package = Path(package)
     if package.suffix != ".px4":
         raise MaintenanceError("only bounded .px4 application packages are accepted")
@@ -54,7 +54,7 @@ def validate_package(package, manifest):
             or manifest["application_capacity"] != CAPACITY or manifest["maintenance_api"] != 1
             or manifest["px4_msgs_tag"] != DDS_TAG or manifest["px4_msgs_commit"] != DDS_COMMIT):
         raise MaintenanceError("incompatible board/application/maintenance/DDS contract")
-    if manifest.get("bootloader_layout_verified") is not True:
+    if not staging_only and manifest.get("bootloader_layout_verified") is not True:
         raise MaintenanceError("actual bootloader application layout has not been commissioned")
     desc = json.loads(package_bytes)
     if (desc.get("magic") != "PX4FWv1" or desc.get("board_id") != BOARD

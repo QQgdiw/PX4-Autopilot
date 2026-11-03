@@ -1,5 +1,17 @@
 # 当前工作树：feature/testc4-remote-maintenance
 
+## 最新：2026-11-03 A路线第一阶段
+
+日常升级仅以太网，保留原Bootloader；USB只作APP人工恢复。已实现固件暂存/校验、
+RAM只读探针及FAT32原始扇区映射校验。**尚非完整OTA，`app_install=0`，无Flash安装命令。**
+见[A路线说明与实机反馈要求](../docs/hybrid/remote-maintenance-route-a.zh-CN.md)。
+独立RAM SD驱动、APP擦写/失败注入、真实USB恢复仍未完成，不得将下列历史USB方案当作A路线。
+
+45项Python测试与四组原生C++测试已通过；ARM探针104字节，构建审计确认无外部调用或重定位。
+完整测试/最终固件记录见`build/remote-maintenance-evidence/route-A-release.json`（本地生成，非实机证明）。
+
+## 历史：原USB在线升级交接
+
 当前开发为ZEROONE_X6远程维护，基线`f3ff97f763...`。见本文末尾本次任务条目及
 [RM01合同](../docs/hybrid/remote-maintenance-agent-contract.zh-CN.md)。以下旧记录为历史，不是当前分支名。
 

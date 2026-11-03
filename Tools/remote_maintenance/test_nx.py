@@ -45,6 +45,17 @@ class PackageTests(unittest.TestCase):
         _, image = nx_update.validate_package(self.path, self.manifest)
         self.assertEqual(image, self.image)
 
+    def test_uncommissioned_staging_is_not_flash_permission(self):
+        self.manifest["bootloader_layout_verified"] = False
+        _, image = nx_update.validate_package(self.path, self.manifest, staging_only=True)
+        self.assertEqual(image, self.image)
+        self.reject()  # default install/USB path still rejects
+
+    def test_staging_still_checks_board(self):
+        self.manifest["board_id"] = 1
+        with self.assertRaises(nx_client.MaintenanceError):
+            nx_update.validate_package(self.path, self.manifest, staging_only=True)
+
     def test_nuttx_750_byte_idle_stack_vector(self):
         image = struct.pack("<II", 0x24018C3A, 0x08020009) + self.image[8:]
         self.desc["image"] = base64.b64encode(zlib.compress(image)).decode()

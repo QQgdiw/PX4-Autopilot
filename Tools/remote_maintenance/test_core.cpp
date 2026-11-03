@@ -27,6 +27,10 @@ int main()
 	put(header + 16, 5, 2);
 	put(header + 20, 12, 4);
 	assert(valid_request(header, 12345, 0));
+	put(header + 16, 14, 2); assert(valid_request(header, 12345, 0));
+	put(header + 16, 15, 2); assert(valid_request(header, 12345, 0));
+	put(header + 16, 16, 2); assert(!valid_request(header, 12345, 0));
+	put(header + 16, 5, 2);
 	assert(!valid_request(header, 12346, 0));
 	assert(!valid_request(header, 12345, 1)); // replay
 	assert(!valid_request(header, 12345, UINT32_MAX));

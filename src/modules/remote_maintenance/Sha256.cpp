@@ -84,4 +84,27 @@ int hash_file(int fd, uint8_t digest[32], bool (*permit)())
 	finish(ctx, digest);
 	return 0;
 }
+
+int hash_sectors(bool (*read)(void *, uint32_t, uint8_t *), void *context,
+		 const uint32_t *sectors, unsigned count, uint32_t size, uint8_t digest[32])
+{
+	if (!size || size > 1966080 || count != (size + 511u) / 512u) { return -EINVAL; }
+
+	mavlink_sha256_ctx ctx;
+	mavlink_sha256_init(&ctx);
+	uint8_t buffer[512];
+
+	for (unsigned i = 0; i < count; ++i) {
+		if (!read(context, sectors[i], buffer)) { return -EIO; }
+
+		const unsigned n = size > 512 ? 512 : size;
+		mavlink_sha256_update(&ctx, buffer, n);
+		size -= n;
+
+		if (i & 1) { usleep(8000); }
+	}
+
+	finish(ctx, digest);
+	return 0;
+}
 }

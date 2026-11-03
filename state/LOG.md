@@ -1868,6 +1868,26 @@
   still pending. No confirmed Issue/PR number is available to reference.
 # 2026-11-01：独立远程维护开发
 
+## 后续2026-11-03：A路线（以下原USB流程仅作历史）
+
+- 用户明确日常更新全部走以太网，保留Bootloader；允许USB人工恢复APP，不允许SWD依赖。
+- 未连接实机；原Bootloader USB身份/容量/恢复路径仍无本次实测记录。
+- 当前实现AP01固定镜像暂存、MCU侧SHA/向量/容量检查、104字节RAM只读探针、FAT32
+  原始块读交叉校验。协议明确`app_install=0`，没有Flash擦除/写入入口。
+- PX4模块全局强制包含C头不适合独立汇编；RAM探针改为受控独立汇编对象，构建时验证
+  无外部符号、重定位/外部分支，存储限定结果缓冲。没有通过关闭警告绕过问题。
+- 本NuttX声明了按范围I-cache失效接口但未实现；改用实际实现的`up_coherent_dcache`，
+  不是删除必要的代码缓存一致性操作。
+- FAT32解析限制512字节扇区、单一分区或superfloppy；LFN校验、循环/越界/截断链和最大
+  3840扇区碎片镜像都有原生测试。原始块读使用MS_RDONLY，不写SD、不停止logger。
+- 四组原生C++与45项Python测试通过；通过这些测试不等于RAM SD驱动或完整OTA已完成。
+- 擦写执行器尚未实现，必须先验证独立存储读取与实机USB恢复；没有宣称自动回滚。
+- 最终全量`make tests`177/177通过（`/tmp/remote-A-full-tests-final.log`）；
+  `make zeroone_x6_hybrid`通过，当前环境ARM GCC13.2.1，提交前FLASH1,888,220字节。
+  最终提交后重建产物的大小/校验值存于`build/remote-maintenance-evidence/route-A-release.json`。
+
+## 原2026-11-01记录
+
 - 远端`feature/testc4-rover-tuning`与本地起点均为`f3ff97f763...`；没有回退到历史实机提交。
 - 保留MAVLink与px4_msgs现有锚点，新增独立RM01；不增加以太网MAVLink，不改DDS控制。
 - 升级使用现有USB Bootloader应用区协议，禁止通用force/full-erase及OTP操作。

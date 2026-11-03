@@ -87,7 +87,7 @@ class Client:
         self.session = session
         if status:
             names = {1: "invalid", 2: "unsafe/stale", 3: "busy/active file", 4: "I/O or cancelled",
-                     5: "file changed; relist/reopen", 6: "prepare required"}
+                     5: "file/image changed or integrity mismatch; restart transfer", 6: "prepare required"}
             raise MaintenanceError(names.get(status, f"status={status}"))
         return payload
 

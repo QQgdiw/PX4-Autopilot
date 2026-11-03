@@ -1,5 +1,17 @@
 # 远程维护开发记录
 
+## 最新：A路线第一阶段（2026-11-03）
+
+- 源码在同一独立工作树/分支，不改Bootloader、不依赖SWD。
+- 新工具`nx_stage.py`支持网口暂存、RAM只读诊断、`--map-probe`原始SD哈希检查。
+- 45项Python、四组原生C++通过；完整CTest与目标构建记录单独保留。
+- 当前无Flash写入命令，`app_install=0`，不是完成的APP自更新固件。
+- 尚需用户/NX提供实机probe与stage/map结果及既有Bootloader USB板号/版本/容量/恢复记录。
+- 尚需实现独立RAM SD运行环境、APP受限擦写和故障注入验收；没有连接/烧录/重启实机。
+- 当前操作说明见`docs/hybrid/remote-maintenance-route-a.zh-CN.md`。
+
+## 历史：USB在线升级交接
+
 - 独立工作树：`/home/crocodile/workspaces/px4/worktrees/testc4-remote-maintenance`
 - 分支：`feature/testc4-remote-maintenance`
 - 起点：`f3ff97f76322d4c94752109c3b41d861f85ff50b`，已与远端核对一致。

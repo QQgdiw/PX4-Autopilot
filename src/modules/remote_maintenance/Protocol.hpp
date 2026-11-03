@@ -22,7 +22,7 @@ inline bool valid_request(const uint8_t header[24], uint64_t session, uint32_t l
 {
 	return memcmp(header, "RM01", 4) == 0 && get(header + 4, 8) == session
 	       && last_sequence != UINT32_MAX && get(header + 12, 4) == last_sequence + 1
-	       && get(header + 16, 2) >= 1 && get(header + 16, 2) <= 8
+	       && get(header + 16, 2) >= 1 && get(header + 16, 2) <= 15
 	       && get(header + 18, 2) == 0 && get(header + 20, 4) <= 4096;
 }
 

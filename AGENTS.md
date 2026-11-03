@@ -10,6 +10,10 @@
 
 【客观事实区域】
 
+- 2026-11-03用户选择A路线：日常APP更新仅以太网，保留原Bootloader，USB仅作APP人工恢复，不能依赖SWD。
+- 当前只开放以太网暂存/验证、只读RAM及SD映射诊断，`app_install=0`；独立RAM SD读取及Flash安装器尚未完成。
+- SD设备为SDMMC2/`/dev/mmcsd0`；当前文件和块读取依赖NuttX，原始扇区哈希通过不等于已脱离APP。
+
 - 未连接实机：真实IP、USB连线、板上Bootloader身份、吞吐及断电恢复尚待用户验证。
 - PX4固件使用`-fno-threadsafe-statics`；跨任务首次构造的函数局部static存在初始化竞争。
 - 本仓库NuttX工具链不提供普通`<atomic>`；现有PX4原子封装可用。
@@ -17,6 +21,10 @@
 - 新协议见`docs/hybrid/remote-maintenance-agent-contract.zh-CN.md`；维护功能默认关闭。
 
 【项目规范区域】
+
+- 禁止把上传成功、SD扇区映射验证或小型RAM探针执行成功表述为完整OTA或自更新已验证。
+- RAM探针构建需检查重定位、未定义符号、外部分支和存储指令；不得隐式链接旧APP函数。
+- 当前NuttX使用`up_coherent_dcache`同步写入RAM的代码；不能只凭声明存在就调用未实现的按范围I-cache失效函数。
 
 - 共享维护锁必须常量初始化、锁自由并只增不减；网络失联或服务退出不得清除安全锁。
 - 维护准备必须取得Commander解锁线程确认；不能用一次未解锁快照代替并发安全交接。

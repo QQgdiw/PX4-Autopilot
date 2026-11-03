@@ -634,6 +634,18 @@
       remains separate from source publication and automated tests.
 # 当前任务：远程维护（2026-11-01）
 
+## 2026-11-03：A路线（保留Bootloader）
+
+- [x] 用户确认日常更新全部走以太网；USB只作既有Bootloader的APP人工恢复，禁止SWD依赖。
+- [x] 核对：APP跨两个Flash Bank，SDMMC2/FAT依赖现有APP，不能原地调用旧内核完成自覆盖。
+- [x] 实现受控APP镜像上传、飞控独立校验和非擦写RAM诊断，更新NX客户端/协议。
+- [x] 增加FAT32独立解析、碎片文件扇区映射及原始块哈希交叉校验；当前块读仍由NuttX完成。
+- [x] 构建及针对性测试：45项Python、四组原生C++、177/177 CTest通过；第一阶段只读预检版。
+- [ ] 实机核验原Bootloader USB恢复身份/容量与RAM诊断。
+- [ ] 独立RAM存储读取/擦写环境及故障注入验证；验证前不提供擦写命令。
+
+以下为原USB升级交接实现；它不是A路线完整OTA能力。
+
 - [x] 核对远端基线并建立独立工作树与功能分支。
 - [x] 应用只读TCP服务、认证/会话、防误拼接、活动日志识别。
 - [x] Commander/Hybrid/执行器维护锁、持久锁、仅既有Bootloader交接。
