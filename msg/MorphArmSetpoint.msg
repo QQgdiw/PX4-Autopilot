@@ -9,3 +9,4 @@ uint8 PHASE_PRELAND = 3
 uint8 PHASE_FINAL = 4
 uint8 PHASE_HOLD = 5
 uint8 PHASE_BENCH = 6
+uint8 PHASE_ABORT = 7 # takeoff clearance timeout; hold arms and request landing

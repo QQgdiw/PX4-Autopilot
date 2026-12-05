@@ -195,6 +195,7 @@ ControlAllocator::update_allocation_method(bool force)
 
 			} else {
 				_control_allocation[i]->setNormalizeRPY(normalize_rpy[i]);
+				_control_allocation[i]->setNormalizeRollPitchOnGeometryUpdate(_effectiveness_source_id == EffectivenessSource::AMPHIBIOUS);
 				_control_allocation[i]->setActuatorSetpoint(actuator_sp[i]);
 			}
 		}

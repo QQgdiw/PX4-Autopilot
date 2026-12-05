@@ -50,7 +50,7 @@ ControlAllocationPseudoInverse::setEffectivenessMatrix(
 	ControlAllocation::setEffectivenessMatrix(effectiveness, actuator_trim, linearization_point, num_actuators,
 			update_normalization_scale);
 	_mix_update_needed = true;
-	_normalization_needs_update = update_normalization_scale;
+	_normalization_needs_update |= update_normalization_scale;
 
 	if (_metric_allocation && update_normalization_scale) {
 		// adding #include <px4_platform_common/log.h> + PX4_WARN leads to failed linking on test
@@ -68,6 +68,11 @@ ControlAllocationPseudoInverse::updatePseudoInverse()
 			if (_normalization_needs_update && !_had_actuator_failure) {
 				updateControlAllocationMatrixScale();
 				_normalization_needs_update = false;
+
+			} else if (_normalize_roll_pitch_on_geometry_update && !_had_actuator_failure) {
+				// Keep normalized roll/pitch commands bounded as the arms fold. Retain
+				// the thrust reference so tilt compensation does not change collective lift.
+				updateRollPitchScale();
 			}
 
 			normalizeControlAllocationMatrix();
@@ -78,7 +83,7 @@ ControlAllocationPseudoInverse::updatePseudoInverse()
 }
 
 void
-ControlAllocationPseudoInverse::updateControlAllocationMatrixScale()
+ControlAllocationPseudoInverse::updateRollPitchScale()
 {
 	// Same scale on roll and pitch
 	if (_normalize_rpy) {
@@ -112,14 +117,17 @@ ControlAllocationPseudoInverse::updateControlAllocationMatrixScale()
 		_control_allocation_scale(0) = fmaxf(roll_norm_scale, pitch_norm_scale);
 		_control_allocation_scale(1) = _control_allocation_scale(0);
 
-		// Scale yaw separately
-		_control_allocation_scale(2) = _mix.col(2).max();
-
 	} else {
 		_control_allocation_scale(0) = 1.f;
 		_control_allocation_scale(1) = 1.f;
-		_control_allocation_scale(2) = 1.f;
 	}
+}
+
+void
+ControlAllocationPseudoInverse::updateControlAllocationMatrixScale()
+{
+	updateRollPitchScale();
+	_control_allocation_scale(2) = _normalize_rpy ? _mix.col(2).max() : 1.f;
 
 	// Scale thrust by the sum of the individual thrust axes, and use the scaling for the Z axis if there's no actuators
 	// (for tilted actuators)

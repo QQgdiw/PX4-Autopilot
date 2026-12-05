@@ -381,6 +381,8 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	_morph_final = false;
 	MorphSequence::Config cfg{mode, _arm_params._morph_bench.get(), _arm_params._morph_lift.get(), _arm_params._morph_pre.get(), _arm_params._morph_hf.get(),
 				  _arm_params._morph_rate.get(), _arm_params._morph_frate.get(), _arm_params._morph_end_rng.get()};
+	// Include configured motor spool-up and ramp time, plus three seconds to establish clearance.
+	cfg.takeoff_timeout = math::max(5.f, _param_com_spoolup_time.get() + _param_mpc_tko_ramp_t.get() + 3.f);
 	MorphSequence::Input in{};
 	morph_arm_setpoint_s target{};
 

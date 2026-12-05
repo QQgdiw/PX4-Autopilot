@@ -946,10 +946,12 @@ float Commander::mediumRange()
 {
 	for (auto &sub : _medium_ranges) {
 		distance_sensor_s range{};
+
 		if (sub.copy(&range) && morph::downwardRange(range, hrt_absolute_time())) {
 			return range.current_distance;
 		}
 	}
+
 	return NAN;
 }
 #endif
@@ -957,11 +959,14 @@ float Commander::mediumRange()
 bool Commander::morphLandingReady(const morph_arm_feedback_s &feedback)
 {
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
-	vehicle_attitude_s attitude{};
-	if (_param_ca_airframe.get() != 16 || !_flip_attitude_sub.copy(&attitude) || !attitude.timestamp || hrt_elapsed_time(&attitude.timestamp) >= 150_ms
+	vehicle_attitude_s attitude {};
+
+	if (_param_ca_airframe.get() != 16 || !_flip_attitude_sub.copy(&attitude) || !attitude.timestamp
+	    || hrt_elapsed_time(&attitude.timestamp) >= 150_ms
 	    || !morph::attitudeOk(matrix::Quatf(attitude.q).dcm_z()(2)) || !PX4_ISFINITE(mediumRange())) {
 		return false;
 	}
+
 #endif
 	return morph::healthy(feedback, hrt_absolute_time());
 }
@@ -969,11 +974,13 @@ bool Commander::morphLandingReady(const morph_arm_feedback_s &feedback)
 bool Commander::morphTakeoffReady(const morph_arm_feedback_s &feedback)
 {
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
-	vehicle_local_position_s pos{};
+	vehicle_local_position_s pos {};
+
 	if (!_flip_local_position_sub.copy(&pos) || !pos.timestamp || hrt_elapsed_time(&pos.timestamp) >= 300_ms
 	    || !pos.xy_valid || !pos.z_valid || !pos.v_z_valid) {
 		return false;
 	}
+
 #endif
 	const float lift = _morph_params.lift.get();
 	return _vehicle_land_detected.landed && morphLandingReady(feedback) && lift > 0.f && lift <= morph::Folded;
@@ -1022,6 +1029,21 @@ void Commander::updateMorphOperation()
 	morph_arm_setpoint_s setpoint{};
 	_arm_feedback_sub.copy(&feedback);
 	_arm_setpoint_sub.copy(&setpoint);
+
+	if (takeoff && matching && !_vehicle_status.failsafe && isArmed()
+	    && setpoint.phase == morph_arm_setpoint_s::PHASE_ABORT
+	    && setpoint.timestamp >= _morph_operation.timestamp && setpoint.timestamp <= now
+	    && now - setpoint.timestamp < 150_ms) {
+		// Use normal landing and its failsafes; neither a false landed indication nor
+		// a missing clearance measurement is sufficient evidence to stop the motors.
+		if (_user_mode_intention.change(vehicle_status_s::NAVIGATION_STATE_AUTO_LAND, ModeChangeSource::User, false, true)) {
+			mavlink_log_critical(&_mavlink_log_pub, "Morph takeoff aborted: no clearance, landing");
+			selectMorph(morph_operation_s::MANUAL);
+		}
+
+		return;
+	}
+
 	const bool complete = matching && setpoint.timestamp >= _morph_operation.timestamp
 			      && (takeoff ? (morph::takeoffComplete(feedback, setpoint, _morph_operation, now, _vehicle_land_detected.landed))
 				  : (_vehicle_land_detected.landed && setpoint.phase == morph_arm_setpoint_s::PHASE_GROUND
@@ -1051,7 +1073,8 @@ bool Commander::changePilotMode(uint8_t nav_state, ModeChangeSource source, bool
 	if (morph) {
 		_arm_feedback_sub.copy(&feedback);
 
-		if (_vehicle_status.vehicle_type != vehicle_status_s::VEHICLE_TYPE_ROVER && _vehicle_land_detected.landed && morph::groundModeNeedsOpenArms(nav_state)
+		if (_vehicle_status.vehicle_type != vehicle_status_s::VEHICLE_TYPE_ROVER && _vehicle_land_detected.landed
+		    && morph::groundModeNeedsOpenArms(nav_state)
 		    && !morph::at(feedback, hrt_absolute_time(), 0.f)) {
 			mavlink_log_critical(&_mavlink_log_pub, "Mode denied: unfold arms or use Takeoff");
 			return false;
@@ -1470,6 +1493,7 @@ Commander::handle_command(const vehicle_command_s &cmd)
 			// Ground transitions use the calibrated RC switch on this airframe.
 			answer_command(cmd, vehicle_command_ack_s::VEHICLE_CMD_RESULT_UNSUPPORTED);
 #else
+
 			if (!morphEnabled()) {
 				answer_command(cmd, vehicle_command_ack_s::VEHICLE_CMD_RESULT_UNSUPPORTED);
 				break;
@@ -2757,16 +2781,19 @@ void Commander::safetyButtonUpdate()
 void Commander::mediumStatusUpdate()
 {
 	using S = hybrid_vehicle_status_s;
+
 	if (_vehicle_status.system_type != S::MAV_TYPE_QUAD_ROVER) {
 		return;
 	}
 
 	_medium_status_sub.update(&_medium_status);
 	uint8_t type = vehicle_status_s::VEHICLE_TYPE_UNSPECIFIED;
+
 	if (_medium_status.timestamp && hrt_elapsed_time(&_medium_status.timestamp) <= 1_s
 	    && _medium_status.fault_reason == S::TRANSFORM_FAULT_NONE) {
 		if (_medium_status.current_state == S::HYBRID_STATE_FLYING || _medium_status.morph_rotor_owner) {
 			type = vehicle_status_s::VEHICLE_TYPE_ROTARY_WING;
+
 		} else if (_medium_status.current_state == S::HYBRID_STATE_DRIVING) {
 			type = vehicle_status_s::VEHICLE_TYPE_ROVER;
 		}
@@ -3412,9 +3439,10 @@ void Commander::updateMcFlip(hrt_abstime now)
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
 	{
 #else
+
 	if (morphEnabled()) {
 #endif
-		morph_arm_feedback_s feedback{};
+		morph_arm_feedback_s feedback {};
 		_arm_feedback_sub.copy(&feedback);
 
 		if (_morph_operation.action != morph_operation_s::MANUAL || !morph::at(feedback, now, 0.f)) {
@@ -3442,6 +3470,7 @@ void Commander::updateMcFlip(hrt_abstime now)
 	// the rotation cannot supply height; recovery uses the original estimator.
 	height = mediumRange() * attitude.dcm_z()(2);
 #endif
+
 	if (!(height >= math::constrain(_param_mc_flip_min_alt.get(), 2.5f, 100.f))) {
 		PX4_WARN("Flip rejected: height");
 		return;

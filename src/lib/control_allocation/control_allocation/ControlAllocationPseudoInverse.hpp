@@ -74,5 +74,6 @@ protected:
 private:
 	void normalizeControlAllocationMatrix();
 	void updateControlAllocationMatrixScale();
+	void updateRollPitchScale();
 	bool _normalization_needs_update{false};
 };

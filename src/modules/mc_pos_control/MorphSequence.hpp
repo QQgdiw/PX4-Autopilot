@@ -11,7 +11,13 @@ class MorphSequence
 {
 public:
 	static constexpr int Manual = 3;
-	void capture() { _have_command = false; }
+	void capture()
+	{
+		_have_command = false;
+		resetTakeoff();
+		_climb_since = 0;
+		_opening_z = _opening_range = NAN;
+	}
 	using Output = morph_arm_setpoint_s;
 	struct Input {
 		uint64_t now, sample, range_sample;
@@ -26,6 +32,7 @@ public:
 		float bench, lift, preland, height, rate, final_rate;
 		float end_range{-1.f};
 		float manual_angle{NAN};
+		float takeoff_timeout{8.f}; // spool-up, thrust ramp and clearance confirmation budget (s)
 	};
 
 	bool permit_takeoff{false};
@@ -43,6 +50,25 @@ public:
 	bool step(const Input &in, const Config &cfg, Output &out)
 	{
 		permit_takeoff = false;
+
+		if (!in.armed || !in.taking_off || cfg.mode != 2) {
+			resetTakeoff();
+		}
+
+		// Evaluate before feedback validation: lost feedback must not reset a running deadline.
+		if (_takeoff_started && in.now >= _takeoff_started
+		    && (in.now - _takeoff_started) * 1e-6f >= cfg.takeoff_timeout) {
+			_takeoff_aborted = true;
+		}
+
+		if (_takeoff_aborted) {
+			out.timestamp = in.now;
+			out.angle[0] = _reference[0];
+			out.angle[1] = _reference[1];
+			out.rate_limit = cfg.rate;
+			out.phase = Output::PHASE_ABORT;
+			return true;
+		}
 
 		if (!in.landing || !in.armed || in.landed || cfg.mode != 2 || !(cfg.end_range > 0.f)) {
 			resetRange();
@@ -101,9 +127,11 @@ public:
 		}
 
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+
 		if (in.taking_off && in.armed && in.landed && range_fresh && !std::isfinite(_opening_range)) {
 			_opening_range = in.range;
 		}
+
 #endif
 		// A transient vertical-estimator climb on the ground must not unfold the arms.
 		// If takeoff began with a usable downward range, require independent clearance
@@ -124,6 +152,11 @@ public:
 		}
 
 		const bool climb_confirmed = _climb_since && in.now - _climb_since >= 160000;
+
+		if (climb_confirmed) {
+			_takeoff_confirmed = true;
+			_takeoff_started = 0;
+		}
 
 		if (cfg.mode == Manual) {
 			_phase = Output::PHASE_HOLD;
@@ -159,6 +192,10 @@ public:
 					 && range_fresh && std::isfinite(_opening_range)
 #endif
 					 && angle_ready;
+
+			if (permit_takeoff && !_takeoff_started && !_takeoff_confirmed) {
+				_takeoff_started = in.now;
+			}
 
 		} else if (in.landing && !in.landed) {
 			const bool hold_until_near = fabsf(cfg.preland) <= 0.f;
@@ -250,7 +287,7 @@ public:
 
 		for (int i = 0; i < 2; ++i) {
 			const float delta = math::max(-step_size, math::min(step_size,
-						     (hold_landing_pose ? _landing_pose[i] : (std::isfinite(goal) ? goal : _hold[i])) - _reference[i]));
+						      (hold_landing_pose ? _landing_pose[i] : (std::isfinite(goal) ? goal : _hold[i])) - _reference[i]));
 			const float bounded = clamp(math::max(measured[i] - follow_window, math::min(measured[i] + follow_window, _reference[i] + delta)));
 			_reference[i] += math::max(-step_size, math::min(step_size, bounded - _reference[i]));
 			out.angle[i] = _reference[i];
@@ -307,6 +344,7 @@ private:
 		if (_range_count != 3) { return NAN; }
 
 		RangeSample samples[3] {_ranges[0], _ranges[1], _ranges[2]};
+
 		for (unsigned i = 1; i < 3; ++i) {
 			for (unsigned j = i; j > 0 && samples[j].range < samples[j - 1].range; --j) {
 				const RangeSample temp = samples[j];
@@ -314,6 +352,7 @@ private:
 				samples[j - 1] = temp;
 			}
 		}
+
 		_filtered_stamp = samples[1].stamp;
 		_filtered_integral = samples[1].integral;
 		return samples[1].range;
@@ -375,7 +414,11 @@ private:
 	uint64_t _range_stamp{0};
 	static float clamp(float value) { return math::max(0.f, math::min(value, morph::Folded)); }
 	static bool validAngle(float value) { return std::isfinite(value) && value >= -0.03f && value <= (morph::Folded + 0.03f); }
-	void reset() { resetRange(); _climb_since = 0; _have_command = false; _near_since = 0; _phase = Output::PHASE_GROUND; }
+	void resetTakeoff() { _takeoff_started = 0; _takeoff_confirmed = false; _takeoff_aborted = false; }
+	void reset() { resetRange(); resetTakeoff(); _climb_since = 0; _have_command = false; _near_since = 0; _phase = Output::PHASE_GROUND; }
+	uint64_t _takeoff_started{0};
+	bool _takeoff_confirmed{false};
+	bool _takeoff_aborted{false};
 	int _last_mode{-1};
 	float _hold[2] {};
 	bool _have_command{false};
