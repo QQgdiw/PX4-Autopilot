@@ -69,7 +69,13 @@ void RoverDifferential::Run()
 		_vehicle_control_mode_sub.copy(&vehicle_control_mode);
 
 		// Run sanity checks if the control mode changes (Note: This has to be done this way, because the topic is periodically updated at 2 Hz)
-		if (_vehicle_control_mode.flag_control_position_enabled != vehicle_control_mode.flag_control_position_enabled ||
+		if (
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		    _vehicle_control_mode.flag_control_manual_enabled != vehicle_control_mode.flag_control_manual_enabled ||
+		    _vehicle_control_mode.flag_control_auto_enabled != vehicle_control_mode.flag_control_auto_enabled ||
+		    _vehicle_control_mode.flag_control_offboard_enabled != vehicle_control_mode.flag_control_offboard_enabled ||
+#endif
+		    _vehicle_control_mode.flag_control_position_enabled != vehicle_control_mode.flag_control_position_enabled ||
 		    _vehicle_control_mode.flag_control_velocity_enabled != vehicle_control_mode.flag_control_velocity_enabled ||
 		    _vehicle_control_mode.flag_control_attitude_enabled != vehicle_control_mode.flag_control_attitude_enabled ||
 		    _vehicle_control_mode.flag_control_rates_enabled != vehicle_control_mode.flag_control_rates_enabled ||
@@ -83,8 +89,25 @@ void RoverDifferential::Run()
 		}
 	}
 
-	if (_vehicle_control_mode.flag_armed && _sanity_checks_passed) {
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	vehicle_status_s vehicle{};
+	hybrid_vehicle_status_s shape{};
+	const bool active = _vehicle_status_sub.copy(&vehicle) && _shape_sub.copy(&shape)
+			    && vehicle.vehicle_type == vehicle_status_s::VEHICLE_TYPE_ROVER
+			    && vehicle.timestamp && hrt_elapsed_time(&vehicle.timestamp) < 1_s
+			    && shape.timestamp && hrt_elapsed_time(&shape.timestamp) < 200_ms
+			    && shape.current_state == hybrid_vehicle_status_s::HYBRID_STATE_DRIVING
+			    && shape.fault_reason == hybrid_vehicle_status_s::TRANSFORM_FAULT_NONE;
+#else
+	constexpr bool active = true;
+#endif
+	if (active && _vehicle_control_mode.flag_armed && _sanity_checks_passed) {
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		if (!_was_armed) {
+			_differential_act_control.resetInputs();
+		}
+#endif
 		_was_armed = true;
 		generateSetpoints();
 		updateControllers();
@@ -185,6 +208,9 @@ void RoverDifferential::runSanityChecks()
 
 void RoverDifferential::reset()
 {
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	_differential_act_control.resetInputs();
+#endif
 	_differential_pos_control.reset();
 	_differential_speed_control.reset();
 	_differential_att_control.reset();

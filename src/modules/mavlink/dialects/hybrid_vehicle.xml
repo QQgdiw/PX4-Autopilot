@@ -1,0 +1,92 @@
+<?xml version="1.0"?>
+<mavlink>
+  <include>development.xml</include>
+  <include>rover_tuning.xml</include>
+  <enums>
+    <enum name="MAV_TYPE">
+      <entry value="200" name="MAV_TYPE_QUAD_ROVER">
+        <description>Vehicle with a multicopter flight shape and differential ground-rover shape.</description>
+      </entry>
+    </enum>
+    <enum name="MAV_CMD">
+      <entry value="50000" name="MAV_CMD_DO_HYBRID_TRANSITION" hasLocation="false" isDestination="false">
+        <param index="1" label="Target Shape" enum="HYBRID_VEHICLE_SHAPE">1: Quad, 2: Rover.</param>
+        <param index="2" reserved="true"/>
+        <param index="3" reserved="true"/>
+        <param index="4" reserved="true"/>
+        <param index="5" reserved="true"/>
+        <param index="6" reserved="true"/>
+        <param index="7" reserved="true"/>
+      </entry>
+    </enum>
+    <enum name="HYBRID_VEHICLE_SHAPE">
+      <entry value="0" name="HYBRID_VEHICLE_SHAPE_NONE"/>
+      <entry value="1" name="HYBRID_VEHICLE_SHAPE_QUAD"/>
+      <entry value="2" name="HYBRID_VEHICLE_SHAPE_ROVER"/>
+    </enum>
+    <enum name="HYBRID_VEHICLE_STATE">
+      <entry value="0" name="HYBRID_VEHICLE_STATE_QUAD"/>
+      <entry value="1" name="HYBRID_VEHICLE_STATE_TRANSITIONING"/>
+      <entry value="2" name="HYBRID_VEHICLE_STATE_ROVER"/>
+      <entry value="3" name="HYBRID_VEHICLE_STATE_UNKNOWN"/>
+      <entry value="4" name="HYBRID_VEHICLE_STATE_TRANSITION_FAULT"/>
+    </enum>
+    <enum name="HYBRID_VEHICLE_FAULT">
+      <entry value="0" name="HYBRID_VEHICLE_FAULT_NONE"/>
+      <entry value="1" name="HYBRID_VEHICLE_FAULT_NO_SENSOR"/>
+      <entry value="2" name="HYBRID_VEHICLE_FAULT_SENSOR_CONFLICT"/>
+      <entry value="3" name="HYBRID_VEHICLE_FAULT_SENSOR_TIMEOUT"/>
+      <entry value="4" name="HYBRID_VEHICLE_FAULT_TRANSITION_TIMEOUT"/>
+      <entry value="5" name="HYBRID_VEHICLE_FAULT_INVALID_SERVO_CONFIG"/>
+      <entry value="6" name="HYBRID_VEHICLE_FAULT_INVALID_CONFIGURATION"/>
+      <entry value="7" name="HYBRID_VEHICLE_FAULT_STALL"/>
+      <entry value="8" name="HYBRID_VEHICLE_FAULT_ACTUATOR_COMMUNICATION"/>
+      <entry value="9" name="HYBRID_VEHICLE_FAULT_ACTUATOR_PROTECTION"/>
+      <entry value="10" name="HYBRID_VEHICLE_FAULT_ACTUATOR_CONFIG_MISMATCH"/>
+      <entry value="11" name="HYBRID_VEHICLE_FAULT_ACTUATOR_COMMAND_REJECTED"/>
+    </enum>
+    <enum name="HYBRID_VEHICLE_SENSOR_SOURCE">
+      <entry value="0" name="HYBRID_VEHICLE_SENSOR_NONE"/>
+      <entry value="1" name="HYBRID_VEHICLE_SENSOR_AS5600"/>
+      <entry value="2" name="HYBRID_VEHICLE_SENSOR_TMAG5273"/>
+      <entry value="3" name="HYBRID_VEHICLE_SENSOR_HX8"/>
+      <entry value="4" name="HYBRID_VEHICLE_SENSOR_HX65"/>
+      <entry value="5" name="HYBRID_VEHICLE_SENSOR_SP15D"/>
+    </enum>
+    <enum name="HYBRID_VEHICLE_ACTUATOR_BACKEND">
+      <entry value="0" name="HYBRID_VEHICLE_ACTUATOR_PWM"/>
+      <entry value="1" name="HYBRID_VEHICLE_ACTUATOR_HX8"/>
+      <entry value="2" name="HYBRID_VEHICLE_ACTUATOR_HX65"/>
+      <entry value="3" name="HYBRID_VEHICLE_ACTUATOR_SP15D"/>
+    </enum>
+    <enum name="HYBRID_VEHICLE_STATUS_FLAGS" bitmask="true">
+      <entry value="1" name="HYBRID_VEHICLE_STATUS_FLAGS_SENSORS_ENABLED"/>
+      <entry value="2" name="HYBRID_VEHICLE_STATUS_FLAGS_POSITION_CONFIRMED"/>
+      <entry value="4" name="HYBRID_VEHICLE_STATUS_FLAGS_POSITION_VALID"/>
+      <entry value="8" name="HYBRID_VEHICLE_STATUS_FLAGS_ACTUATOR_ONLINE"/>
+      <entry value="16" name="HYBRID_VEHICLE_STATUS_FLAGS_ACTUATOR_HEALTHY"/>
+      <entry value="32" name="HYBRID_VEHICLE_STATUS_FLAGS_ACTUATOR_CONFIG_VERIFIED"/>
+      <entry value="64" name="HYBRID_VEHICLE_STATUS_FLAGS_LANDED"/>
+      <entry value="128" name="HYBRID_VEHICLE_STATUS_FLAGS_LAND_DETECTION_FRESH"/>
+    </enum>
+  </enums>
+  <messages>
+    <message id="60000" name="HYBRID_VEHICLE_STATUS">
+      <description>Quad-Rover transformation state and actuator health.</description>
+      <field type="uint64_t" name="timestamp" units="us">PX4 boot time.</field>
+      <field type="uint32_t" name="transition_sequence">Accepted transition sequence.</field>
+      <field type="uint32_t" name="transition_elapsed_ms" units="ms">Elapsed time for active transition.</field>
+      <field type="float" name="position_normalized">Mechanism position, NaN if unavailable.</field>
+      <field type="uint8_t" name="current_state" enum="HYBRID_VEHICLE_STATE"/>
+      <field type="uint8_t" name="target_state" enum="HYBRID_VEHICLE_SHAPE"/>
+      <field type="uint8_t" name="fault_reason" enum="HYBRID_VEHICLE_FAULT"/>
+      <field type="uint8_t" name="command_result" enum="MAV_RESULT"/>
+      <field type="uint8_t" name="sensor_source" enum="HYBRID_VEHICLE_SENSOR_SOURCE"/>
+      <field type="uint8_t" name="actuator_backend" enum="HYBRID_VEHICLE_ACTUATOR_BACKEND"/>
+      <field type="uint8_t" name="actuator_protection_flags"/>
+      <field type="uint16_t" name="flags" enum="HYBRID_VEHICLE_STATUS_FLAGS"/>
+      <extensions/>
+      <field type="uint64_t" name="command_timestamp" units="us">Timestamp of the PX4 vehicle command whose result is reported.</field>
+    </message>
+  </messages>
+</mavlink>

@@ -34,6 +34,9 @@
 #pragma once
 
 #include "../Common.hpp"
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+# include <uORB/topics/hybrid_vehicle_status.h>
+#endif
 
 #include <uORB/Subscription.hpp>
 #include <uORB/topics/offboard_control_mode.h>
@@ -47,6 +50,9 @@ public:
 	void checkAndReport(const Context &context, Report &reporter) override;
 
 private:
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	uORB::Subscription _shape_sub{ORB_ID(hybrid_vehicle_status)};
+#endif
 	uORB::Subscription _offboard_control_mode_sub{ORB_ID(offboard_control_mode)};
 
 	DEFINE_PARAMETERS_CUSTOM_PARENT(HealthAndArmingCheckBase,

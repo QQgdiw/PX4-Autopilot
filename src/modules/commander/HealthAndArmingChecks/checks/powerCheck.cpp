@@ -80,6 +80,8 @@ void PowerChecks::checkAndReport(const Context &context, Report &reporter)
 	if (_system_power_sub.copy(&system_power)) {
 		// Check avionics rail voltages (if USB isn't connected)
 		if (!system_power.usb_connected) {
+			// DM-FC01 exposes battery voltage/current, but no 5 V rail measurement.
+#if !defined(CONFIG_ARCH_BOARD_DAMIAO_DM_FC01)
 			float avionics_power_rail_voltage = system_power.voltage5v_v;
 
 			const float low_error_threshold = 4.7f;
@@ -139,6 +141,7 @@ void PowerChecks::checkAndReport(const Context &context, Report &reporter)
 				}
 			}
 
+#endif
 			const int power_module_count = math::countSetBits(system_power.brick_valid);
 
 			if (power_module_count < _param_com_power_count.get()) {

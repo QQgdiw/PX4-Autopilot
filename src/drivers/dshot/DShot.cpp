@@ -42,7 +42,11 @@ bool DShot::_telemetry_swap_rxtx{false};
 px4::atomic_bool DShot::_request_telemetry_init{false};
 
 DShot::DShot() :
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	OutputModuleInterface(MODULE_NAME, px4::wq_configurations::rate_ctrl)
+#else
 	OutputModuleInterface(MODULE_NAME, px4::wq_configurations::hp_default)
+#endif
 {
 	_mixing_output.setAllDisarmedValues(DSHOT_DISARM_VALUE);
 	_mixing_output.setAllMinValues(DSHOT_MIN_THROTTLE);
@@ -74,7 +78,11 @@ int DShot::init()
 	update_params();
 
 	if (initialize_dshot()) {
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		ScheduleOnInterval(1_ms);
+#else
 		ScheduleNow();
+#endif
 		return PX4_OK;
 	}
 
@@ -134,6 +142,27 @@ bool DShot::updateOutputs(float *outputs, unsigned num_outputs, unsigned num_con
 		hw_outputs[i] = static_cast<uint16_t>(lroundf(outputs[i]));
 	}
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	const hrt_abstime now = hrt_absolute_time();
+	if (_last_trigger && now - _last_trigger < 100_us) {
+		return false;
+	}
+
+	hybrid_vehicle_status_s hybrid{};
+	_hybrid_status.copy(&hybrid);
+	const auto &armed_state = _mixing_output.armed();
+	const bool fault = armed_state.kill || armed_state.lockdown || armed_state.termination
+			   || armed_state.in_esc_calibration_mode
+			   || hybrid.current_state == hybrid_vehicle_status_s::HYBRID_STATE_TRANSITION_FAULT;
+	for (unsigned i = LITE_FIRST_OUTPUT; i < num_outputs; ++i) {
+		const auto function = _mixing_output.outputFunction(i);
+		const bool wheel = function >= OutputFunction::Motor5 && function <= OutputFunction::Motor8;
+		const uint16_t raw = _wheel_lanes[i - LITE_FIRST_OUTPUT].next(wheel ? hw_outputs[i] : 0, now, fault);
+		dshot_motor_data_set(i, raw, false);
+	}
+
+	num_outputs = math::min(num_outputs, static_cast<unsigned>(LITE_FIRST_OUTPUT));
+#endif
 	_esc_status.esc_armed_flags = esc_armed_mask(hw_outputs, num_outputs);
 	bool armed = _esc_status.esc_armed_flags != 0;
 
@@ -166,6 +195,12 @@ bool DShot::updateOutputs(float *outputs, unsigned num_outputs, unsigned num_con
 	}
 
 	up_dshot_trigger();
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	_last_trigger = hrt_absolute_time();
+	for (auto &lane : _wheel_lanes) {
+		lane.sent(_last_trigger);
+	}
+#endif
 
 	return true;
 }
@@ -988,6 +1023,13 @@ void DShot::update_params()
 		}
 	}
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	for (unsigned i = LITE_FIRST_OUTPUT; i < DSHOT_MAXIMUM_CHANNELS; ++i) {
+		_mixing_output.minValue(i) = lite_wheel::MixMin;
+		_mixing_output.maxValue(i) = lite_wheel::MixMax;
+	}
+
+#endif
 	// Update per-motor pole count param handles and cached values
 	for (int i = 0; i < DSHOT_MAX_MOTORS; i++) {
 		char name[20];
@@ -1015,6 +1057,11 @@ void DShot::mixerChanged()
 
 		if (motor_index >= 0) {
 			new_output_mask |= (1 << actuator_channel);
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+			if (actuator_channel >= LITE_FIRST_OUTPUT) {
+				continue;
+			}
+#endif
 			new_motor_mask |= (1 << motor_index);
 			_esc_status.esc[motor_index].actuator_function = (uint8_t)_mixing_output.outputFunction(actuator_channel);
 		}
@@ -1027,7 +1074,11 @@ void DShot::mixerChanged()
 		PX4_DEBUG("Output mask changed: 0x%" PRIx32 " -> 0x%" PRIx32, _output_mask, new_output_mask);
 		_output_mask = new_output_mask;
 		_motor_mask = new_motor_mask;
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		_motor_count = __builtin_popcount(_motor_mask);
+#else
 		_motor_count = __builtin_popcount(_output_mask);
+#endif
 
 		uint32_t new_bdshot_output_mask = _bdshot_timer_channels & _output_mask;
 		PX4_DEBUG("BDShot Output mask changed: 0x%" PRIx32 " -> 0x%" PRIx32, _bdshot_output_mask, new_bdshot_output_mask);
@@ -1047,8 +1098,18 @@ void DShot::mixerChanged()
 		_bdshot_motor_mask = new_bdshot_motor_mask;
 		PX4_DEBUG("Motor mask: 0x%" PRIx32 ", BDShot motor mask: 0x%" PRIx32, _motor_mask, _bdshot_motor_mask);
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		const int initialized = up_dshot_init(_output_mask, _bdshot_output_mask, _dshot_frequency, _bdshot_edt_enabled);
+		if (_output_mask != (1u << DSHOT_MAXIMUM_CHANNELS) - 1 || initialized != static_cast<int>(_output_mask)
+		    || up_dshot_arm(true) != PX4_OK) {
+			up_dshot_arm(false);
+			PX4_ERR("DM-FC01 eight-channel DShot initialization failed");
+			return;
+		}
+#else
 		up_dshot_init(_output_mask, _bdshot_output_mask, _dshot_frequency, _bdshot_edt_enabled);
 		up_dshot_arm(true);
+#endif
 		_hardware_initialized = true;
 	}
 }
@@ -1094,6 +1155,13 @@ bool DShot::initialize_dshot()
 		default: break;
 		}
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		if (is_bdshot || (freq != DSHOT300 && freq != DSHOT600)
+		    || (_dshot_frequency && _dshot_frequency != freq)) {
+			PX4_ERR("Medium hybrid requires one ordinary DShot300/600 rate");
+			return false;
+		}
+#endif
 		if (freq > 0) {
 			if (_dshot_frequency != 0 && _dshot_frequency != freq) {
 				PX4_WARN("Mixed DShot frequencies across timers, using freq: %lu", freq);

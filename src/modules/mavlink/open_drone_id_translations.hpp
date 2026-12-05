@@ -34,7 +34,12 @@
 #pragma once
 
 #include <stdint.h>
-#include <mavlink/common/mavlink.h>
+#include <px4_platform_common/px4_config.h>
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+# include <mavlink.h>
+#else
+# include <mavlink/common/mavlink.h>
+#endif
 
 namespace open_drone_id_translations
 {

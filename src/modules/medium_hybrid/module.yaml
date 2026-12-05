@@ -1,0 +1,81 @@
+module_name: Medium Quad-Rover
+serial_config:
+  - command: medium_hybrid start -d ${SERIAL_DEV}
+    port_config_param:
+      name: SP15_PORT
+      group: Medium Quad-Rover
+parameters:
+  - group: Medium Quad-Rover
+    definitions:
+      SP15_L_ID:
+        description:
+          short: Left arm unicast ID
+        type: int32
+        default: 1
+        min: 0
+        max: 254
+        reboot_required: true
+      SP15_R_ID:
+        description:
+          short: Right arm unicast ID
+        type: int32
+        default: 2
+        min: 0
+        max: 254
+        reboot_required: true
+      SP15_L_AIR:
+        description:
+          short: Left flight endpoint, servo position units
+        type: int32
+        default: -1
+        min: -1
+        max: 2500
+        reboot_required: true
+      SP15_R_AIR:
+        description:
+          short: Right flight endpoint, servo position units
+        type: int32
+        default: -1
+        min: -1
+        max: 2500
+        reboot_required: true
+      SP15_L_GND:
+        description:
+          short: Left ground endpoint, servo position units
+        type: int32
+        default: -1
+        min: -1
+        max: 2500
+        reboot_required: true
+      SP15_R_GND:
+        description:
+          short: Right ground endpoint, servo position units
+        type: int32
+        default: -1
+        min: -1
+        max: 2500
+        reboot_required: true
+      SP15_TOL:
+        description:
+          short: Endpoint tolerance in servo position units
+        type: int32
+        default: 20
+        min: 1
+        max: 100
+        reboot_required: true
+      SP15_MOVE_MS:
+        description:
+          short: Commanded arm travel time in milliseconds
+        type: int32
+        default: 1500
+        min: 100
+        max: 9000
+        reboot_required: true
+      SP15_1WIRE:
+        description:
+          short: Native single wire on UART TX (0 uses a half-duplex adapter)
+        type: int32
+        default: 0
+        min: 0
+        max: 1
+        reboot_required: true

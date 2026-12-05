@@ -40,6 +40,7 @@
 #include <stm32_dma.h>
 #include <stm32_tim.h>
 #include <px4_arch/dshot.h>
+#include <drivers/dshot/DShotFrame.h>
 #include <px4_arch/io_timer.h>
 #include <drivers/drv_dshot.h>
 
@@ -928,29 +929,6 @@ void dshot_motor_data_set(uint8_t channel, uint16_t data, bool telemetry)
 		return;
 	}
 
-	uint16_t packet = 0;
-	uint16_t checksum = 0;
-
-	packet |= data << DSHOT_THROTTLE_POSITION;
-	packet |= ((uint16_t)telemetry & 0x01) << DSHOT_TELEMETRY_POSITION;
-
-	uint16_t csum_data = packet;
-
-	// XOR checksum calculation
-	csum_data >>= NIBBLES_SIZE;
-
-	for (uint8_t i = 0; i < DSHOT_NUMBER_OF_NIBBLES; i++) {
-		checksum ^= (csum_data & 0x0F); // XOR data by nibbles
-		csum_data >>= NIBBLES_SIZE;
-	}
-
-	if (_bdshot_channel_mask & (1 << channel)) {
-		packet |= ((~checksum) & 0x0F);
-
-	} else {
-		packet |= ((checksum) & 0x0F);
-	}
-
 	const io_timers_channel_mapping_element_t *mapping = &io_timers_channel_mapping.element[timer_index];
 	uint8_t num_motors = mapping->channel_count_including_gaps;
 	uint8_t timer_channel = timer_io_channels[channel].timer_channel - mapping->lowest_timer_channel;
@@ -959,11 +937,8 @@ void dshot_motor_data_set(uint8_t channel, uint16_t data, bool telemetry)
 	// clock and the requested rate settled on in io_timer_set_dshot_burst_mode().
 	const dshot_timing_t *timing = io_timer_get_dshot_timing(timer_index, _dshot_frequency);
 
-	for (uint8_t motor_data_index = 0; motor_data_index < ONE_MOTOR_DATA_SIZE; motor_data_index++) {
-		dshot_output_buffer[timer_index][motor_data_index * num_motors + timer_channel] =
-			(packet & 0x8000) ? timing->bit_1 : timing->bit_0;  // MSB first
-		packet <<= 1;
-	}
+	dshot_fill_frame(&dshot_output_buffer[timer_index][timer_channel], num_motors, data, telemetry,
+			 (_bdshot_channel_mask & (1u << channel)) != 0, timing->bit_0, timing->bit_1);
 }
 
 int up_dshot_arm(bool armed)

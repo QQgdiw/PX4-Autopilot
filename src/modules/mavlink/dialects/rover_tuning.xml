@@ -1,0 +1,112 @@
+<?xml version="1.0"?>
+<mavlink>
+  <include>common.xml</include>
+  <version>3</version>
+  <dialect>0</dialect>
+  <enums>
+    <enum name="ROVER_DRIVE_TYPE">
+      <description>Rover drivetrain used by the active controller.</description>
+      <entry value="0" name="ROVER_DRIVE_TYPE_UNKNOWN">
+        <description>Drivetrain is unknown or no Rover controller is active.</description>
+      </entry>
+      <entry value="1" name="ROVER_DRIVE_TYPE_DIFFERENTIAL">
+        <description>Differential drive.</description>
+      </entry>
+      <entry value="2" name="ROVER_DRIVE_TYPE_ACKERMANN">
+        <description>Ackermann steering.</description>
+      </entry>
+      <entry value="3" name="ROVER_DRIVE_TYPE_MECANUM">
+        <description>Mecanum drive.</description>
+      </entry>
+    </enum>
+    <enum name="ROVER_TUNING_STATUS_FLAGS" bitmask="true">
+      <description>Validity and controller state for Rover tuning telemetry.</description>
+      <entry value="1" name="ROVER_TUNING_STATUS_FLAGS_CONTROLLER_ACTIVE">
+        <description>The controller represented by the message is active.</description>
+      </entry>
+      <entry value="2" name="ROVER_TUNING_STATUS_FLAGS_RESPONSE_PRIMARY_VALID">
+        <description>The primary response field is valid.</description>
+      </entry>
+      <entry value="4" name="ROVER_TUNING_STATUS_FLAGS_SETPOINT_PRIMARY_VALID">
+        <description>The primary setpoint field is valid.</description>
+      </entry>
+      <entry value="8" name="ROVER_TUNING_STATUS_FLAGS_RESPONSE_SECONDARY_VALID">
+        <description>The secondary response field is valid.</description>
+      </entry>
+      <entry value="16" name="ROVER_TUNING_STATUS_FLAGS_SETPOINT_SECONDARY_VALID">
+        <description>The secondary setpoint field is valid.</description>
+      </entry>
+      <entry value="32" name="ROVER_TUNING_STATUS_FLAGS_INTEGRAL_PRIMARY_VALID">
+        <description>The primary controller integral field is valid.</description>
+      </entry>
+      <entry value="64" name="ROVER_TUNING_STATUS_FLAGS_INTEGRAL_SECONDARY_VALID">
+        <description>The secondary controller integral field is valid.</description>
+      </entry>
+      <entry value="128" name="ROVER_TUNING_STATUS_FLAGS_OUTPUT_PRIMARY_VALID">
+        <description>The primary controller output field is valid.</description>
+      </entry>
+      <entry value="256" name="ROVER_TUNING_STATUS_FLAGS_OUTPUT_SECONDARY_VALID">
+        <description>The secondary controller output field is valid.</description>
+      </entry>
+      <entry value="512" name="ROVER_TUNING_STATUS_FLAGS_POSITION_VALID">
+        <description>The current local position fields are valid.</description>
+      </entry>
+      <entry value="1024" name="ROVER_TUNING_STATUS_FLAGS_TARGET_VALID">
+        <description>The local position target fields are valid.</description>
+      </entry>
+      <entry value="2048" name="ROVER_TUNING_STATUS_FLAGS_PATH_VALID">
+        <description>The path tracking diagnostic fields are valid.</description>
+      </entry>
+    </enum>
+  </enums>
+  <messages>
+    <message id="60100" name="ROVER_RATE_TUNING_STATUS">
+      <description>Rover yaw rate controller response, setpoint, and diagnostic state.</description>
+      <field type="uint64_t" name="time_usec" units="us">Timestamp of the source controller sample since system boot.</field>
+      <field type="float" name="yaw_rate_response" units="rad/s" invalid="NaN">Yaw rate used by the controller after measurement filtering.</field>
+      <field type="float" name="yaw_rate_setpoint" units="rad/s" invalid="NaN">Yaw rate setpoint tracked by the controller after slew limiting.</field>
+      <field type="float" name="integral" invalid="NaN">Yaw rate controller integral contribution.</field>
+      <field type="float" name="control_output" invalid="NaN">Normalized steering output. Speed difference for Differential/Mecanum or steering angle for Ackermann.</field>
+      <field type="uint16_t" name="valid_flags" enum="ROVER_TUNING_STATUS_FLAGS">Validity and controller state flags.</field>
+      <field type="uint8_t" name="drive_type" enum="ROVER_DRIVE_TYPE">Active Rover drivetrain.</field>
+    </message>
+    <message id="60101" name="ROVER_ATTITUDE_TUNING_STATUS">
+      <description>Rover yaw attitude controller response, setpoint, and outer-loop output.</description>
+      <field type="uint64_t" name="time_usec" units="us">Timestamp of the source controller sample since system boot.</field>
+      <field type="float" name="yaw_response" units="rad" invalid="NaN">Measured yaw tracked by the controller.</field>
+      <field type="float" name="yaw_setpoint" units="rad" invalid="NaN">Yaw setpoint tracked by the controller after slew limiting.</field>
+      <field type="float" name="yaw_rate_setpoint" units="rad/s" invalid="NaN">Yaw rate setpoint produced by the attitude controller.</field>
+      <field type="uint16_t" name="valid_flags" enum="ROVER_TUNING_STATUS_FLAGS">Validity and controller state flags.</field>
+      <field type="uint8_t" name="drive_type" enum="ROVER_DRIVE_TYPE">Active Rover drivetrain.</field>
+    </message>
+    <message id="60102" name="ROVER_VELOCITY_TUNING_STATUS">
+      <description>Rover body-frame velocity controller response, setpoint, and diagnostic state.</description>
+      <field type="uint64_t" name="time_usec" units="us">Timestamp of the source controller sample since system boot.</field>
+      <field type="float" name="speed_body_x_response" units="m/s" invalid="NaN">Measured forward speed used by the controller.</field>
+      <field type="float" name="speed_body_x_setpoint" units="m/s" invalid="NaN">Forward speed setpoint tracked after slew limiting.</field>
+      <field type="float" name="integral_body_x" invalid="NaN">Forward speed controller integral contribution.</field>
+      <field type="float" name="throttle_body_x" invalid="NaN">Normalized forward throttle output.</field>
+      <field type="float" name="speed_body_y_response" units="m/s" invalid="NaN">Measured lateral speed used by the controller.</field>
+      <field type="float" name="speed_body_y_setpoint" units="m/s" invalid="NaN">Lateral speed setpoint tracked after slew limiting.</field>
+      <field type="float" name="integral_body_y" invalid="NaN">Lateral speed controller integral contribution.</field>
+      <field type="float" name="throttle_body_y" invalid="NaN">Normalized lateral throttle output.</field>
+      <field type="uint16_t" name="valid_flags" enum="ROVER_TUNING_STATUS_FLAGS">Validity and controller state flags.</field>
+      <field type="uint8_t" name="drive_type" enum="ROVER_DRIVE_TYPE">Active Rover drivetrain.</field>
+    </message>
+    <message id="60103" name="ROVER_POSITION_TUNING_STATUS">
+      <description>Rover local position target and path tracking diagnostic state.</description>
+      <field type="uint64_t" name="time_usec" units="us">Timestamp of the source controller sample since system boot.</field>
+      <field type="float" name="position_north" units="m" invalid="NaN">Current local North position.</field>
+      <field type="float" name="position_east" units="m" invalid="NaN">Current local East position.</field>
+      <field type="float" name="target_north" units="m" invalid="NaN">Active local North path target.</field>
+      <field type="float" name="target_east" units="m" invalid="NaN">Active local East path target.</field>
+      <field type="float" name="crosstrack_error" units="m" invalid="NaN">Signed cross-track error.</field>
+      <field type="float" name="lookahead_distance" units="m" invalid="NaN">Pure Pursuit lookahead distance.</field>
+      <field type="float" name="target_bearing" units="rad" invalid="NaN">Pure Pursuit target bearing.</field>
+      <field type="float" name="distance_to_waypoint" units="m" invalid="NaN">Distance to the active waypoint.</field>
+      <field type="uint16_t" name="valid_flags" enum="ROVER_TUNING_STATUS_FLAGS">Validity and controller state flags.</field>
+      <field type="uint8_t" name="drive_type" enum="ROVER_DRIVE_TYPE">Active Rover drivetrain.</field>
+      <field type="uint8_t" name="xy_reset_counter">Local position estimator XY reset counter.</field>
+    </message>
+  </messages>
+</mavlink>

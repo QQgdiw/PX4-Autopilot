@@ -56,6 +56,13 @@
 #include <uORB/SubscriptionMultiArray.hpp>
 #include <uORB/topics/vehicle_status.h>
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+# include "streams/HYBRID_VEHICLE_STATUS.hpp"
+# include "streams/ROVER_RATE_TUNING_STATUS.hpp"
+# include "streams/ROVER_ATTITUDE_TUNING_STATUS.hpp"
+# include "streams/ROVER_VELOCITY_TUNING_STATUS.hpp"
+# include "streams/ROVER_POSITION_TUNING_STATUS.hpp"
+#endif
 #include "streams/ACTUATOR_OUTPUT_STATUS.hpp"
 #include "streams/ALTITUDE.hpp"
 #include "streams/ATTITUDE.hpp"
@@ -257,6 +264,13 @@ static_assert(MAV_SENSOR_ROTATION_CUSTOM == static_cast<MAV_SENSOR_ORIENTATION>(
 
 
 static const StreamListItem streams_list[] = {
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	create_stream_list_item<MavlinkStreamHybridVehicleStatus>(),
+	create_stream_list_item<MavlinkStreamRoverRateTuningStatus>(),
+	create_stream_list_item<MavlinkStreamRoverAttitudeTuningStatus>(),
+	create_stream_list_item<MavlinkStreamRoverVelocityTuningStatus>(),
+	create_stream_list_item<MavlinkStreamRoverPositionTuningStatus>(),
+#endif
 #if defined(HEARTBEAT_HPP)
 	create_stream_list_item<MavlinkStreamHeartbeat>(),
 #endif // HEARTBEAT_HPP

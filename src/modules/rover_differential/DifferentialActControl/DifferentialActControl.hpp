@@ -70,6 +70,9 @@ public:
 	/**
 	 * @brief Stop the vehicle by sending 0 commands to motors and servos.
 	 */
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	void resetInputs();
+#endif
 	void stopVehicle();
 
 protected:
@@ -88,15 +91,28 @@ private:
 	Vector2f computeInverseKinematics(float throttle, float speed_diff_normalized);
 
 	// uORB subscriptions
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	uORB::Subscription _actuator_motors_sub{ORB_ID(actuator_motors_rover)};
+#else
 	uORB::Subscription _actuator_motors_sub{ORB_ID(actuator_motors)};
+#endif
 	uORB::Subscription _rover_steering_setpoint_sub{ORB_ID(rover_steering_setpoint)};
 	uORB::Subscription _rover_throttle_setpoint_sub{ORB_ID(rover_throttle_setpoint)};
 
 	// uORB publications
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	uORB::Publication<actuator_motors_s> 	     _actuator_motors_pub{ORB_ID(actuator_motors_rover)};
+#else
 	uORB::Publication<actuator_motors_s> 	     _actuator_motors_pub{ORB_ID(actuator_motors)};
+#endif
 
 	// Variables
 	hrt_abstime _timestamp{0};
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	hrt_abstime _input_epoch{};
+	hrt_abstime _throttle_sample{};
+	hrt_abstime _steering_sample{};
+#endif
 	float _throttle_setpoint{NAN};
 	float _speed_diff_setpoint{NAN};
 

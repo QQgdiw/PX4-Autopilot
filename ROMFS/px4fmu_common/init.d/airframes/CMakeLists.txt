@@ -184,3 +184,7 @@ if(CONFIG_MODULES_SPACECRAFT)
 		70000_atmos
 	)
 endif()
+
+if(CONFIG_MODULES_MEDIUM_HYBRID)
+	px4_add_romfs_files(22003_dm_medium_quad_rover)
+endif()

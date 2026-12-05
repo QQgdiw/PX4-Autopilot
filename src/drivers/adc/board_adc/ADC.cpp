@@ -199,6 +199,10 @@ void ADC::update_system_power(hrt_abstime now)
 {
 #if defined (BOARD_ADC_USB_CONNECTED)
 	system_power_s system_power {};
+#if defined(CONFIG_ARCH_BOARD_DAMIAO_DM_FC01) && !defined(ADC_SCALED_V5_SENSE)
+	// This board measures battery voltage/current, but has no 5 V rail ADC.
+	system_power.voltage5v_v = NAN;
+#endif
 
 	/* Assume HW provides only ADC_SCALED_V5_SENSE */
 	int cnt = 1;

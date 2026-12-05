@@ -74,6 +74,9 @@ px4_add_library(health_and_arming_checks
 
 	checks/externalChecks.cpp
 )
+if(CONFIG_MODULES_MEDIUM_HYBRID)
+	target_sources(health_and_arming_checks PRIVATE checks/mediumHybridCheck.cpp)
+endif()
 set_property(GLOBAL APPEND PROPERTY PX4_MODULE_CONFIG_FILES ${CMAKE_CURRENT_SOURCE_DIR}/esc_check_params.yaml)
 add_dependencies(health_and_arming_checks mode_util)
 target_link_libraries(health_and_arming_checks PRIVATE geo hysteresis)

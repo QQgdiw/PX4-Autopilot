@@ -17,6 +17,12 @@ fi
 #
 # Multicopter setup.
 #
+if [ $VEHICLE_TYPE = medium_hybrid ]
+then
+	. ${R}etc/init.d/rc.mc_apps
+	rover_differential start
+fi
+
 if [ $VEHICLE_TYPE = mc ]
 then
 	# Start standard multicopter apps.

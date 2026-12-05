@@ -59,15 +59,29 @@ void DifferentialActControl::updateActControl()
 	if (_rover_throttle_setpoint_sub.updated()) {
 		rover_throttle_setpoint_s rover_throttle_setpoint{};
 		_rover_throttle_setpoint_sub.copy(&rover_throttle_setpoint);
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		_throttle_sample = rover_throttle_setpoint.timestamp;
+#endif
 		_throttle_setpoint = rover_throttle_setpoint.throttle_body_x;
 	}
 
 	if (_rover_steering_setpoint_sub.updated()) {
 		rover_steering_setpoint_s rover_steering_setpoint{};
 		_rover_steering_setpoint_sub.copy(&rover_steering_setpoint);
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		_steering_sample = rover_steering_setpoint.timestamp;
+#endif
 		_speed_diff_setpoint = rover_steering_setpoint.normalized_steering_setpoint;
 	}
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	if (_throttle_sample <= _input_epoch || _steering_sample <= _input_epoch
+	    || _throttle_sample > _timestamp || _steering_sample > _timestamp
+	    || _timestamp - _throttle_sample > 100_ms || _timestamp - _steering_sample > 100_ms) {
+		stopVehicle();
+		return;
+	}
+#endif
 	if (PX4_ISFINITE(_throttle_setpoint) && PX4_ISFINITE(_speed_diff_setpoint)) {
 		actuator_motors_s actuator_motors_sub{};
 		_actuator_motors_sub.copy(&actuator_motors_sub);
@@ -95,9 +109,25 @@ Vector2f DifferentialActControl::computeInverseKinematics(float throttle, const 
 	}
 
 	// Calculate the left and right wheel speeds
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	// Motor slots 0/1 are left/right. Positive FRD yaw drives the left wheels faster.
+	return Vector2f(throttle + speed_diff_normalized, throttle - speed_diff_normalized);
+#else
 	return Vector2f(throttle - speed_diff_normalized,
 			throttle + speed_diff_normalized);
+#endif
 }
+
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+void DifferentialActControl::resetInputs()
+{
+	_input_epoch = hrt_absolute_time();
+	_throttle_sample = _steering_sample = 0;
+	_throttle_setpoint = _speed_diff_setpoint = NAN;
+	_adjusted_throttle_setpoint.setForcedValue(0.f);
+}
+
+#endif
 
 void DifferentialActControl::stopVehicle()
 {

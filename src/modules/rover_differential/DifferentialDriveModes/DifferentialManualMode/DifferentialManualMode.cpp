@@ -56,6 +56,13 @@ void DifferentialManualMode::manual()
 {
 	manual_control_setpoint_s manual_control_setpoint{};
 	_manual_control_setpoint_sub.copy(&manual_control_setpoint);
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	if (!manual_control_setpoint.valid || !manual_control_setpoint.timestamp
+	    || hrt_elapsed_time(&manual_control_setpoint.timestamp) > 100_ms) {
+		return;
+	}
+	manual_control_setpoint.throttle = manual_control_setpoint.pitch;
+#endif
 	rover_steering_setpoint_s rover_steering_setpoint{};
 	rover_steering_setpoint.timestamp = hrt_absolute_time();
 	rover_steering_setpoint.normalized_steering_setpoint = _param_rd_yaw_stk_gain.get() * math::superexpo<float>
@@ -72,6 +79,13 @@ void DifferentialManualMode::acro()
 {
 	manual_control_setpoint_s manual_control_setpoint{};
 	_manual_control_setpoint_sub.copy(&manual_control_setpoint);
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	if (!manual_control_setpoint.valid || !manual_control_setpoint.timestamp
+	    || hrt_elapsed_time(&manual_control_setpoint.timestamp) > 100_ms) {
+		return;
+	}
+	manual_control_setpoint.throttle = manual_control_setpoint.pitch;
+#endif
 	rover_throttle_setpoint_s rover_throttle_setpoint{};
 	rover_throttle_setpoint.timestamp = hrt_absolute_time();
 	rover_throttle_setpoint.throttle_body_x = manual_control_setpoint.throttle;
@@ -95,6 +109,13 @@ void DifferentialManualMode::stab()
 
 	manual_control_setpoint_s manual_control_setpoint{};
 	_manual_control_setpoint_sub.copy(&manual_control_setpoint);
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	if (!manual_control_setpoint.valid || !manual_control_setpoint.timestamp
+	    || hrt_elapsed_time(&manual_control_setpoint.timestamp) > 100_ms) {
+		return;
+	}
+	manual_control_setpoint.throttle = manual_control_setpoint.pitch;
+#endif
 	rover_throttle_setpoint_s rover_throttle_setpoint{};
 	rover_throttle_setpoint.timestamp = hrt_absolute_time();
 	rover_throttle_setpoint.throttle_body_x = manual_control_setpoint.throttle;
@@ -147,6 +168,13 @@ void DifferentialManualMode::position()
 
 	manual_control_setpoint_s manual_control_setpoint{};
 	_manual_control_setpoint_sub.copy(&manual_control_setpoint);
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	if (!manual_control_setpoint.valid || !manual_control_setpoint.timestamp
+	    || hrt_elapsed_time(&manual_control_setpoint.timestamp) > 100_ms) {
+		return;
+	}
+	manual_control_setpoint.throttle = manual_control_setpoint.pitch;
+#endif
 
 	const float speed_setpoint = math::interpolate<float>(manual_control_setpoint.throttle,
 				     -1.f, 1.f, -_param_ro_speed_limit.get(), _param_ro_speed_limit.get());

@@ -56,6 +56,19 @@ add_custom_command(
 add_custom_target(mavlink_c_generate_uavionix DEPENDS ${MAVLINK_LIBRARY_DIR}/${MAVLINK_DIALECT_UAVIONIX}/${MAVLINK_DIALECT_UAVIONIX}.h)
 set_source_files_properties(${MAVLINK_LIBRARY_DIR}/${MAVLINK_DIALECT_UAVIONIX}/${MAVLINK_DIALECT_UAVIONIX}.h PROPERTIES GENERATED true)
 
+set(primary_dialect_dir ${MAVLINK_GIT_DIR}/message_definitions/v1.0)
+set(primary_dialect_deps)
+if(CONFIG_MAVLINK_DIALECT STREQUAL "hybrid_vehicle")
+	set(primary_dialect_dir ${CMAKE_CURRENT_BINARY_DIR}/dialects)
+	foreach(dialect minimal standard common development)
+		configure_file(${MAVLINK_GIT_DIR}/message_definitions/v1.0/${dialect}.xml ${primary_dialect_dir}/${dialect}.xml COPYONLY)
+		list(APPEND primary_dialect_deps ${primary_dialect_dir}/${dialect}.xml)
+	endforeach()
+	foreach(dialect rover_tuning hybrid_vehicle)
+		configure_file(dialects/${dialect}.xml ${primary_dialect_dir}/${dialect}.xml COPYONLY)
+		list(APPEND primary_dialect_deps ${primary_dialect_dir}/${dialect}.xml)
+	endforeach()
+endif()
 # generate the primary dialect
 add_custom_command(
 	OUTPUT ${MAVLINK_LIBRARY_DIR}/${CONFIG_MAVLINK_DIALECT}/${CONFIG_MAVLINK_DIALECT}.h
@@ -63,11 +76,12 @@ add_custom_command(
 		${PYTHON_EXECUTABLE} ${MAVLINK_GIT_DIR}/pymavlink/tools/mavgen.py
 			--lang C --wire-protocol 2.0
 			--output ${MAVLINK_LIBRARY_DIR}
-			${MAVLINK_GIT_DIR}/message_definitions/v1.0/${CONFIG_MAVLINK_DIALECT}.xml > ${CMAKE_CURRENT_BINARY_DIR}/mavgen_${CONFIG_MAVLINK_DIALECT}.log
+			${primary_dialect_dir}/${CONFIG_MAVLINK_DIALECT}.xml > ${CMAKE_CURRENT_BINARY_DIR}/mavgen_${CONFIG_MAVLINK_DIALECT}.log
 	DEPENDS
 		git_mavlink_v2
 		${MAVLINK_GIT_DIR}/pymavlink/tools/mavgen.py
-		${MAVLINK_GIT_DIR}/message_definitions/v1.0/${CONFIG_MAVLINK_DIALECT}.xml
+		${primary_dialect_dir}/${CONFIG_MAVLINK_DIALECT}.xml
+		${primary_dialect_deps}
 		${BOARD_DEFCONFIG}
 
 		# generate after uAvionix

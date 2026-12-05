@@ -72,6 +72,9 @@
 #include "checks/rallyPointCheck.hpp"
 #include "checks/rcAndDataLinkCheck.hpp"
 #include "checks/vtolCheck.hpp"
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+#include "checks/mediumHybridCheck.hpp"
+#endif
 #include "checks/offboardCheck.hpp"
 #include "checks/openDroneIDCheck.hpp"
 #include "checks/trafficAvoidanceCheck.hpp"
@@ -165,6 +168,9 @@ private:
 	RallyPointChecks _rally_point_checks;
 	RcAndDataLinkChecks _rc_and_data_link_checks;
 	VtolChecks _vtol_checks;
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	MediumHybridCheck _medium_hybrid_check;
+#endif
 	OffboardChecks _offboard_checks;
 	TrafficAvoidanceChecks _traffic_avoidance_checks;
 	GnssRedundancyChecks _gnss_redundancy_checks;
@@ -210,6 +216,9 @@ private:
 		&_flight_time_checks,
 		&_rc_and_data_link_checks,
 		&_vtol_checks,
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		&_medium_hybrid_check,
+#endif
 		&_traffic_avoidance_checks,
 		&_gnss_redundancy_checks,
 	};

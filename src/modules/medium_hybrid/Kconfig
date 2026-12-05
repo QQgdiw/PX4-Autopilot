@@ -1,0 +1,3 @@
+menuconfig MODULES_MEDIUM_HYBRID
+	bool "DM-FC01 quad/rover with SP-15D arms"
+	default n

@@ -1,0 +1,44 @@
+#!/bin/sh
+#
+# board specific defaults
+#------------------------------------------------------------------------------
+param set-default BAT1_A_PER_V 17
+param set-default BAT1_V_CHARGED 4.2
+param set-default BAT1_V_DIV 10.1
+param set-default BAT1_V_EMPTY 3.2
+
+param set-default SYS_HAS_MAG 0
+param set-default PWM_MAIN_TIM0 -4
+param set-default RC_INPUT_PROTO -1
+
+param set-default IMU_GYRO_RATEMAX 2000
+if [ -f ${R}etc/init.d/airframes/22003_dm_medium_quad_rover ]
+then
+	param set SYS_AUTOSTART 22003
+else
+	param set-default SYS_AUTOSTART 4001
+	param set-default BAT1_N_CELLS 4
+	param set-default MC_PITCHRATE_K 0.4
+	param set-default MC_ROLLRATE_K 0.35
+	param set-default MC_YAWRATE_K 1.2
+	param set-default MC_YAWRATE_MAX 360
+fi
+param set-default MAV_TYPE 2
+param set-default CA_AIRFRAME 0
+param set-default CA_ROTOR_COUNT 4
+
+param set-default HEATER1_IMU_ID 6946826 # BMI088   ; IO PD14
+param set-default HEATER2_IMU_ID 3407906 # ICM45686 on PD15
+
+param set-default HEATER1_TEMP 48.0
+param set-default HEATER2_TEMP 48.0
+
+param set-default HEATER1_TEMP_FF 0.04
+param set-default HEATER1_TEMP_I 0.000
+param set-default HEATER1_TEMP_P 0.200
+
+param set-default HEATER2_TEMP_FF 0.02
+param set-default HEATER2_TEMP_I 0.001
+param set-default HEATER2_TEMP_P 0.650
+
+param set-default SENS_EN_THERMAL 1

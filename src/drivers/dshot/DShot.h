@@ -33,6 +33,10 @@
 #pragma once
 
 #include <drivers/drv_dshot.h>
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+#include "LiteWheel.h"
+#include <uORB/topics/hybrid_vehicle_status.h>
+#endif
 #include <lib/mixer_module/mixer_module.hpp>
 #include <px4_platform_common/getopt.h>
 #include <px4_platform_common/module.h>
@@ -136,7 +140,16 @@ private:
 	void handle_esc_request_eeprom(const vehicle_command_s &command);
 
 	// Mixer
-	MixingOutput _mixing_output{PARAM_PREFIX, DSHOT_MAXIMUM_CHANNELS, *this, MixingOutput::SchedulingPolicy::Auto, false, false};
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	static_assert(DSHOT_MAXIMUM_CHANNELS == LITE_FIRST_OUTPUT + LITE_OUTPUT_COUNT, "DM-FC01 channel layout");
+	lite_wheel::Lane _wheel_lanes[LITE_OUTPUT_COUNT]{};
+	hrt_abstime _last_trigger{};
+	uORB::Subscription _hybrid_status{ORB_ID(hybrid_vehicle_status)};
+	static constexpr auto scheduling = MixingOutput::SchedulingPolicy::Disabled;
+#else
+	static constexpr auto scheduling = MixingOutput::SchedulingPolicy::Auto;
+#endif
+	MixingOutput _mixing_output{PARAM_PREFIX, DSHOT_MAXIMUM_CHANNELS, *this, scheduling, false, false};
 
 	// Actuator-order masks (indexed by output channel)
 	uint32_t _output_mask{0};

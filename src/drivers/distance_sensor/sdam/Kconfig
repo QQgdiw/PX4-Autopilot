@@ -1,0 +1,3 @@
+menuconfig DRIVERS_DISTANCE_SENSOR_SDAM
+	bool "Siman SDAM UART rangefinder"
+	default n

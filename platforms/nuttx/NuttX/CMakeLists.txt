@@ -69,13 +69,22 @@ add_custom_command(
 )
 
 # context (.config -> include/nuttx/config.h, include/nuttx/version.h, dirlinks)
+if(PX4_CONFIG STREQUAL "damiao_dm-fc01_medium")
+	# NuttX keeps objects in the source tree. Its sub-makes can reuse objects
+	# built with the previous pthread ABI even after config.h is regenerated.
+	set(context_cleanup_script ${PX4_BOARD_DIR}/nuttx-config/clean_previous_context.sh)
+	set(clean_previous_context COMMAND sh ${context_cleanup_script}
+		> ${CMAKE_CURRENT_BINARY_DIR}/nuttx_clean.log)
+endif()
 add_custom_command(
 	OUTPUT ${NUTTX_DIR}/include/nuttx/config.h ${NUTTX_DIR}/include/arch/chip
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_BINARY_DIR}/nuttx/.config ${NUTTX_DIR}/.config
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_BINARY_DIR}/nuttx/Make.defs ${NUTTX_DIR}/Make.defs
+	${clean_previous_context}
 	COMMAND make --no-print-directory --silent clean_context
 	COMMAND make --no-print-directory --silent pass1dep > ${CMAKE_CURRENT_BINARY_DIR}/nuttx_context.log
 	DEPENDS
+		${context_cleanup_script}
 		${CMAKE_CURRENT_BINARY_DIR}/nuttx/Make.defs
 		${NUTTX_DIR}/.config
 	WORKING_DIRECTORY ${NUTTX_DIR}

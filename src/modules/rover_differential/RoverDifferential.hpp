@@ -48,6 +48,9 @@
 #include <uORB/topics/parameter_update.h>
 #include <uORB/topics/vehicle_control_mode.h>
 #include <uORB/topics/vehicle_status.h>
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+# include <uORB/topics/hybrid_vehicle_status.h>
+#endif
 
 // Local includes
 #include "DifferentialActControl/DifferentialActControl.hpp"
@@ -117,6 +120,9 @@ private:
 
 	// uORB subscriptions
 	uORB::Subscription _parameter_update_sub{ORB_ID(parameter_update)};
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	uORB::Subscription _shape_sub{ORB_ID(hybrid_vehicle_status)};
+#endif
 	uORB::Subscription _vehicle_status_sub{ORB_ID(vehicle_status)};
 	uORB::Subscription _vehicle_control_mode_sub{ORB_ID(vehicle_control_mode)};
 	vehicle_control_mode_s _vehicle_control_mode{};

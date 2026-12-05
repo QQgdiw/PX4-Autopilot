@@ -37,6 +37,10 @@
 
 #include <uORB/topics/actuator_motors.h>
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+# include <drivers/dshot/LiteWheel.h>
+#endif
+
 /**
  * Functions: Motor1 ... MotorMax
  */
@@ -78,7 +82,7 @@ public:
 
 	bool getLatestSampleTimestamp(hrt_abstime &t) const override { t = _data.timestamp_sample; return t != 0; }
 
-	static inline void updateValues(uint32_t reversible, float thrust_factor, float *values, int num_values)
+	static inline void updateValues(uint32_t reversible, float thrust_factor, float *values, int num_values, int first_motor = 0)
 	{
 		if (thrust_factor > FLT_EPSILON && thrust_factor <= 1.f) {
 			// thrust factor
@@ -92,6 +96,11 @@ public:
 
 			for (int i = 0; i < num_values; ++i) {
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+				if (lite_wheel::motorIndex(first_motor + i)) {
+					continue; // Signed wheel duty does not follow the propeller thrust curve.
+				}
+#endif
 				const float control = values[i];
 
 				if (PX4_ISFINITE(control)) {
@@ -107,6 +116,11 @@ public:
 		}
 
 		for (int i = 0; i < num_values; ++i) {
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+			if (lite_wheel::motorIndex(first_motor + i)) {
+				continue;
+			}
+#endif
 			if ((reversible & (1u << i)) == 0) {
 				if (values[i] < -FLT_EPSILON) {
 					values[i] = NAN;

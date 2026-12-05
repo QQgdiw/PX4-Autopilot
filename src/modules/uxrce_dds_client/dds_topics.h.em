@@ -196,7 +196,15 @@ void SendTopicsSubs::update(uxrSession *session, uxrStreamId reliable_out_stream
 // Publishers for received messages
 struct RcvTopicsPubs {
 @[    for sub in subscriptions]@
+@[        if sub['topic_simple'] == 'actuator_motors']@
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	uORB::Publication<actuator_motors_s> actuator_motors_pub{ORB_ID(actuator_motors_external)};
+#else
 	uORB::Publication<@(sub['simple_base_type'])_s> @(sub['topic_simple'])_pub{ORB_ID(@(sub['topic_simple']))};
+#endif
+@[        else]@
+	uORB::Publication<@(sub['simple_base_type'])_s> @(sub['topic_simple'])_pub{ORB_ID(@(sub['topic_simple']))};
+@[        end if]@
 @[    end for]@
 
 @[    for sub in subscriptions_multi]@

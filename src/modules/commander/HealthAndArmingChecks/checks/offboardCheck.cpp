@@ -53,6 +53,15 @@ void OffboardChecks::checkAndReport(const Context &context, Report &reporter)
 					   || offboard_control_mode.acceleration || offboard_control_mode.attitude || offboard_control_mode.body_rate
 					   || offboard_control_mode.thrust_and_torque || offboard_control_mode.direct_actuator) && data_is_recent;
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		hybrid_vehicle_status_s shape{};
+		const bool ready = _shape_sub.copy(&shape) && shape.propulsion_ready && shape.timestamp
+				   && hrt_elapsed_time(&shape.timestamp) < 300_ms
+				   && offboard_control_mode.timestamp > shape.transition_completed_timestamp;
+		const bool driving = shape.current_state == hybrid_vehicle_status_s::HYBRID_STATE_DRIVING;
+		offboard_available &= ready && !(driving && offboard_control_mode.direct_actuator);
+#endif
+
 		if (offboard_control_mode.position && reporter.failsafeFlags().local_position_invalid) {
 			offboard_available = false;
 			has_specific_reason = true;

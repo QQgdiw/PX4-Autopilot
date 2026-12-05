@@ -1,0 +1,60 @@
+#!/bin/sh
+#
+# @name DM-FC01 Medium Quad-Rover
+# @type Quad-Rover
+# @class Quad-Rover
+#
+set VEHICLE_TYPE medium_hybrid
+param set MAV_TYPE 200
+param set-default RC_MAP_TRANS_SW 7
+param set-default CA_AIRFRAME 0
+param set-default CA_ROTOR_COUNT 4
+# The articulated allocator rotates hinge offsets in metres.
+if param compare CA_AIRFRAME 16
+then
+	param set-default CA_ROTOR0_PX 0.1131835
+	param set-default CA_ROTOR1_PX -0.1068165
+	param set-default CA_ROTOR2_PX 0.1131835
+	param set-default CA_ROTOR3_PX -0.1068165
+	param set-default CA_ROTOR0_PY 0.09534
+	param set-default CA_ROTOR1_PY -0.097564
+	param set-default CA_ROTOR2_PY -0.097564
+	param set-default CA_ROTOR3_PY 0.09534
+	param set-default CA_ROTOR0_PZ 0.003153
+	param set-default CA_ROTOR1_PZ 0.003153
+	param set-default CA_ROTOR2_PZ 0.003153
+	param set-default CA_ROTOR3_PZ 0.003153
+else
+	param set-default CA_ROTOR0_PX 1
+	param set-default CA_ROTOR0_PY 1
+	param set-default CA_ROTOR1_PX -1
+	param set-default CA_ROTOR1_PY -1
+	param set-default CA_ROTOR2_PX 1
+	param set-default CA_ROTOR2_PY -1
+	param set-default CA_ROTOR3_PX -1
+	param set-default CA_ROTOR3_PY 1
+fi
+param set-default CA_ROTOR2_KM -0.05
+param set-default CA_ROTOR3_KM -0.05
+
+# DShot300 on TIM1, TIM3, TIM2. Fore pair of wheels then aft pair, right/left.
+param set-default PWM_MAIN_TIM0 -4
+param set-default PWM_MAIN_TIM1 -4
+param set-default PWM_MAIN_TIM2 -4
+param set-default PWM_MAIN_FUNC1 101
+param set-default PWM_MAIN_FUNC2 102
+param set-default PWM_MAIN_FUNC3 103
+param set-default PWM_MAIN_FUNC4 104
+param set-default PWM_MAIN_FUNC5 105
+param set-default PWM_MAIN_FUNC6 106
+param set-default PWM_MAIN_FUNC7 107
+param set-default PWM_MAIN_FUNC8 108
+param set-default CA_R_REV 0
+param set-default DSHOT_3D_ENABLE 0
+
+# TELEM3 = UART4; calibrated first-stage operation remains the default.
+param set-default SENS_SDAM_CFG 103
+param set-default MORPH_MODE 0
+param set-default MORPH_LIFT 0.78539816
+param set-default MORPH_BENCH 0.78539816
+param set-default MORPH_END_RNG 0.30
