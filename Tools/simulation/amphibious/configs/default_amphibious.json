@@ -1,0 +1,18 @@
+{
+  "name": "default_amphibious",
+  "description": "两栖变形四旋翼回归预设（显式启用变形功能）",
+  "model": "gz_amphibious",
+  "world": "default",
+  "params": {
+    "MORPH_MODE": 2,
+    "MORPH_LIFT": 1.05,
+    "MORPH_PRE": 0.0,
+    "MORPH_HF": -1.0,
+    "MORPH_RATE": 0.50,
+    "MORPH_FRATE": 0.74,
+    "MORPH_THR": 1.0,
+    "MORPH_END_RNG": 0.145,
+    "SDLOG_MODE": 2,
+    "SDLOG_PROFILE": 129
+  }
+}

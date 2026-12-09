@@ -379,6 +379,8 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	const int mode = _arm_params._morph_mode.get();
 	_gate_morph_takeoff = false;
 	_morph_final = false;
+	_morph_limit_up = false;
+	_morph_limit_down = false;
 	MorphSequence::Config cfg{mode, _arm_params._morph_bench.get(), _arm_params._morph_lift.get(), _arm_params._morph_pre.get(), _arm_params._morph_hf.get(),
 				  _arm_params._morph_rate.get(), _arm_params._morph_frate.get(), _arm_params._morph_end_rng.get()};
 	// Include configured motor spool-up and ramp time, plus three seconds to establish clearance.
@@ -433,7 +435,7 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	      _vehicle_control_mode.flag_armed, _vehicle_land_detected.landed,
 	      status.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_TAKEOFF,
 	      status.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LAND,
-	      pos.xy_valid &&pos.z_valid &&pos.v_z_valid,
+	      pos.z_valid &&pos.v_z_valid,
 	      attitude.timestamp &&hrt_elapsed_time(&attitude.timestamp) < 150_ms &&
 	      morph::attitudeOk(tilt_cos),
 	      pos.z, pos.z_reset_counter
@@ -445,11 +447,14 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 		_morph_sequence.capture();
 	}
 
-	const bool auto_takeoff = morph::takeoffActive(_operation, status.nav_state, status.failsafe);
-	in.taking_off = auto_takeoff;
-	const bool auto_land = in.landing && _operation.action == morph_operation_s::LAND && !status.failsafe;
+	const bool manual_mode = morph::manualFlightMode(status.nav_state);
+	const bool morph_takeoff = morph::takeoffActive(_operation, status.nav_state, status.failsafe);
+	const bool morph_land = morph::landingActive(_operation, status.nav_state, status.failsafe);
+	in.taking_off = morph_takeoff;
+	in.landing = morph_land;
+	in.takeoff_requested = !manual_mode || _vehicle_constraints.want_takeoff;
 
-	if (mode == 2 && !auto_takeoff && !auto_land) {
+	if (mode == 2 && !morph_takeoff && !morph_land) {
 		cfg.mode = MorphSequence::Manual;
 		const int aux = _arm_params._morph_aux.get();
 		manual_control_setpoint_s rc{};
@@ -491,9 +496,14 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 		_arm_target_pub.publish(target);
 	}
 
-	_morph_final = mode == 2 && auto_land && in.armed && !in.landed && _morph_sequence.finalFold();
-	_gate_morph_takeoff = mode == 2 && in.landed && !in.landing
-			      && (auto_takeoff ? !_morph_sequence.permit_takeoff : !morph::at(feedback, now, 0.f));
+	_morph_final = mode == 2 && morph_land && in.armed && !in.landed && _morph_sequence.finalFold();
+	_morph_limit_up = mode == 2 && manual_mode && morph_takeoff && in.armed;
+	_morph_limit_down = mode == 2 && manual_mode && morph_land && in.armed && !in.landed;
+	// Touchdown while a manual landing is still folding must not accept a new
+	// throttle takeoff. A fresh switch request selects TAKEOFF and its clearance gate.
+	_gate_morph_takeoff = mode == 2 && in.landed
+			      && (morph_land ? manual_mode
+				  : (morph_takeoff ? !_morph_sequence.permit_takeoff : !morph::at(feedback, now, 0.f)));
 }
 #endif
 
@@ -536,6 +546,7 @@ void MulticopterPositionControl::Run()
 		}
 
 		_vehicle_land_detected_sub.update(&_vehicle_land_detected);
+		_vehicle_constraints_sub.update(&_vehicle_constraints);
 #ifdef CONFIG_MC_POS_CONTROL_MORPH
 		updateMorph(vehicle_local_position, dt);
 #endif
@@ -659,10 +670,22 @@ void MulticopterPositionControl::Run()
 						     ? _param_mpc_tiltmax_lnd.get() : _param_mpc_tiltmax_air.get();
 			_control.setTiltLimit(_tilt_limit_slew_rate.update(math::radians(tilt_limit_deg), dt));
 
+			float max_speed_up = _param_mpc_z_vel_max_up.get();
+			float speed_down = PX4_ISFINITE(_vehicle_constraints.speed_down) ? _vehicle_constraints.speed_down :
+					   _param_mpc_z_vel_max_dn.get();
+#ifdef CONFIG_MC_POS_CONTROL_MORPH
+
+			if (_morph_limit_up) {
+				max_speed_up = math::min(max_speed_up, _param_mpc_tko_speed.get());
+			}
+
+			if (_morph_limit_down) {
+				speed_down = math::min(speed_down, _param_mpc_land_speed.get());
+			}
+
+#endif
 			const float speed_up = _takeoff.updateRamp(dt,
-					       PX4_ISFINITE(_vehicle_constraints.speed_up) ? _vehicle_constraints.speed_up : _param_mpc_z_vel_max_up.get());
-			const float speed_down = PX4_ISFINITE(_vehicle_constraints.speed_down) ? _vehicle_constraints.speed_down :
-						 _param_mpc_z_vel_max_dn.get();
+					       PX4_ISFINITE(_vehicle_constraints.speed_up) ? math::min(_vehicle_constraints.speed_up, max_speed_up) : max_speed_up);
 
 			// Allow ramping from zero thrust on takeoff
 			const float minimum_thrust = flying ? _param_mpc_thr_min.get() : 0.f;
@@ -684,7 +707,7 @@ void MulticopterPositionControl::Run()
 
 			_control.setVelocityLimits(
 				max_speed_xy,
-				math::min(speed_up, _param_mpc_z_vel_max_up.get()), // takeoff ramp starts with negative velocity limit
+				math::min(speed_up, max_speed_up), // takeoff ramp starts with negative velocity limit
 				math::max(speed_down, 0.f));
 
 			_control.setInputSetpoint(_setpoint);

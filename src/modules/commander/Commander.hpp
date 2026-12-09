@@ -187,7 +187,8 @@ private:
 		using ModuleParams::ModuleParams;
 		DEFINE_PARAMETERS(
 			(ParamInt<px4::params::MORPH_MODE>) mode,
-			(ParamFloat<px4::params::MORPH_LIFT>) lift
+			(ParamFloat<px4::params::MORPH_LIFT>) lift,
+			(ParamInt<px4::params::MORPH_SW_AUX>) sw_aux
 		)
 	} _morph_params{this};
 	bool morphEnabled() const { return _morph_params.mode.get() == 2; }
@@ -203,6 +204,9 @@ private:
 	bool _morph_entered{false};
 	bool _morph_was_armed{false};
 	bool _morph_ground_warning{false};
+	int _morph_sw_aux{0};
+	bool _morph_sw_initialized{false};
+	bool _morph_sw_on{false};
 	uORB::Subscription _arm_feedback_sub{ORB_ID(morph_arm_feedback)};
 	uORB::Subscription _arm_setpoint_sub{ORB_ID(morph_arm_setpoint)};
 	uORB::Publication<morph_operation_s> _operation_pub{ORB_ID(morph_operation)};
@@ -333,9 +337,9 @@ private:
 	bool _mode_switch_mapped{false};
 
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
-	float _last_manual_pitch{NAN};
+	float _last_manual_pitch {NAN};
 #endif
-	float _last_manual_throttle{-1.f};
+	float _last_manual_throttle {-1.f};
 	bool _manual_control_lost_prev{false}; ///< previous manual_control_signal_lost state, for edge detection
 
 	bool _arm_tune_played{false};

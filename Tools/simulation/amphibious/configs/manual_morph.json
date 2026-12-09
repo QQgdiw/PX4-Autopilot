@@ -1,0 +1,23 @@
+{
+  "extends": "default_amphibious",
+  "name": "manual_morph",
+  "description": "手动变形起降及旋翼停机门控回归，隔离使用标准平地",
+  "worlds_dir": "configs/worlds/dm_regression",
+  "params": {
+    "COM_RC_IN_MODE": 0,
+    "RC_CHAN_CNT": 8,
+    "RC_MAP_ROLL": 1,
+    "RC_MAP_PITCH": 2,
+    "RC_MAP_THROTTLE": 3,
+    "RC_MAP_YAW": 4,
+    "RC_MAP_AUX2": 8,
+    "RC_MAP_FLTMODE": 0,
+    "RC_MAP_ARM_SW": 0,
+    "MORPH_SW_AUX": 2,
+    "MORPH_AUX": 0,
+    "MPC_TKO_SPEED": 1.0,
+    "COM_DISARM_PRFLT": 0,
+    "COM_DISARM_LAND": 2.0,
+    "SDLOG_MODE": 0
+  }
+}

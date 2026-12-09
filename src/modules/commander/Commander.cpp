@@ -740,7 +740,8 @@ transition_result_t Commander::arm(arm_disarm_reason_t calling_reason, bool run_
 	if (morphEnabled() && _vehicle_status.vehicle_type != vehicle_status_s::VEHICLE_TYPE_ROVER && _vehicle_land_detected.landed
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
 	    && !(_morph_operation.action == morph_operation_s::TAKEOFF
-		 && _user_mode_intention.get() == vehicle_status_s::NAVIGATION_STATE_AUTO_TAKEOFF
+		 && (_user_mode_intention.get() == vehicle_status_s::NAVIGATION_STATE_AUTO_TAKEOFF
+		     || morph::manualFlightMode(_user_mode_intention.get()))
 		 && hrt_elapsed_time(&_morph_operation.timestamp) < 3_s)
 #endif
 	    && (morph::groundModeNeedsOpenArms(_vehicle_status.nav_state)
@@ -977,7 +978,7 @@ bool Commander::morphTakeoffReady(const morph_arm_feedback_s &feedback)
 	vehicle_local_position_s pos {};
 
 	if (!_flip_local_position_sub.copy(&pos) || !pos.timestamp || hrt_elapsed_time(&pos.timestamp) >= 300_ms
-	    || !pos.xy_valid || !pos.z_valid || !pos.v_z_valid) {
+	    || !pos.z_valid || !pos.v_z_valid) {
 		return false;
 	}
 
@@ -1016,15 +1017,103 @@ void Commander::updateMorphOperation()
 
 	_morph_ground_warning = unsafe_ground_mode;
 
+	const auto now = hrt_absolute_time();
+	const int sw_aux = _morph_params.sw_aux.get();
+	bool sw_valid = false;
+
+	if (sw_aux != _morph_sw_aux) {
+		_morph_sw_aux = sw_aux;
+		_morph_sw_initialized = false;
+		_morph_sw_on = false;
+	}
+
+	if (morphEnabled() && sw_aux >= 1 && sw_aux <= 6) {
+		const float aux_inputs[] = {
+			_manual_control_setpoint.aux1, _manual_control_setpoint.aux2,
+			_manual_control_setpoint.aux3, _manual_control_setpoint.aux4,
+			_manual_control_setpoint.aux5, _manual_control_setpoint.aux6
+		};
+		const float sw_val = aux_inputs[sw_aux - 1];
+		sw_valid = _manual_control_setpoint.valid && _manual_control_setpoint.timestamp_sample
+			   && _manual_control_setpoint.timestamp_sample <= now
+			   && (now - _manual_control_setpoint.timestamp_sample) < 300_ms
+			   && PX4_ISFINITE(sw_val);
+		const bool sw_on = sw_valid && sw_val > 0.5f;
+
+		if (sw_valid) {
+
+			if (!_morph_sw_initialized) {
+				_morph_sw_on = sw_on;
+				_morph_sw_initialized = true;
+
+			} else if (sw_on != _morph_sw_on) {
+				const bool rising = sw_on && !_morph_sw_on;
+				_morph_sw_on = sw_on;
+
+				morph_arm_feedback_s sw_feedback{};
+				_arm_feedback_sub.copy(&sw_feedback);
+
+				if (rising && !_vehicle_status.failsafe) {
+					if (_vehicle_land_detected.landed) {
+						if (!morphTakeoffReady(sw_feedback)) {
+							mavlink_log_critical(&_mavlink_log_pub, "Manual morph takeoff denied: check morph feedback and calibration");
+
+						} else {
+							bool mode_ok = morph::manualFlightMode(_vehicle_status.nav_state);
+
+							if (!mode_ok) {
+								const uint8_t requested_mode = _health_and_arming_checks.canRun(vehicle_status_s::NAVIGATION_STATE_POSCTL)
+											       ? vehicle_status_s::NAVIGATION_STATE_POSCTL : vehicle_status_s::NAVIGATION_STATE_ALTCTL;
+								mode_ok = _user_mode_intention.change(requested_mode, ModeChangeSource::User);
+							}
+
+							if (mode_ok) {
+								selectMorph(morph_operation_s::TAKEOFF);
+								mavlink_log_info(&_mavlink_log_pub, "Manual morph takeoff ready: push throttle");
+							}
+						}
+
+					} else if (isArmed() && morph::manualFlightMode(_vehicle_status.nav_state)) {
+						if (morphLandingReady(sw_feedback)) {
+							selectMorph(morph_operation_s::LAND);
+							mavlink_log_info(&_mavlink_log_pub, "Manual morph land active: descend to fold");
+
+						} else {
+							mavlink_log_warning(&_mavlink_log_pub, "Land: morph unavailable, landing without folding");
+						}
+					}
+
+				} else if (!rising && morph::manualFlightMode(_vehicle_status.nav_state)) {
+					if (_morph_operation.action == morph_operation_s::LAND) {
+						selectMorph(morph_operation_s::MANUAL, 0.f);
+						mavlink_log_info(&_mavlink_log_pub, "Manual morph land cancelled");
+
+					} else if (_morph_operation.action == morph_operation_s::TAKEOFF && _vehicle_land_detected.landed) {
+						selectMorph(morph_operation_s::MANUAL);
+						mavlink_log_info(&_mavlink_log_pub, "Manual morph takeoff cancelled");
+					}
+				}
+			}
+		}
+	}
+
 	if (_morph_operation.action == morph_operation_s::MANUAL) {
 		return;
 	}
 
 	const bool takeoff = _morph_operation.action == morph_operation_s::TAKEOFF;
-	const uint8_t expected = takeoff ? vehicle_status_s::NAVIGATION_STATE_AUTO_TAKEOFF : vehicle_status_s::NAVIGATION_STATE_AUTO_LAND;
+	const bool manual_mode = morph::manualFlightMode(_vehicle_status.nav_state);
+
+	if (!takeoff && manual_mode && isArmed() && !_vehicle_land_detected.landed
+	    && _manual_control_setpoint.valid && PX4_ISFINITE(_manual_control_setpoint.throttle)
+	    && _manual_control_setpoint.throttle > 0.25f) {
+		selectMorph(morph_operation_s::MANUAL, 0.f);
+		mavlink_log_info(&_mavlink_log_pub, "Manual morph land aborted: pilot climb");
+		return;
+	}
+
 	const bool matching = takeoff ? morph::takeoffActive(_morph_operation, _vehicle_status.nav_state, _vehicle_status.failsafe)
-			      : _vehicle_status.nav_state == expected;
-	const auto now = hrt_absolute_time();
+			      : morph::landingActive(_morph_operation, _vehicle_status.nav_state, _vehicle_status.failsafe);
 	morph_arm_feedback_s feedback{};
 	morph_arm_setpoint_s setpoint{};
 	_arm_feedback_sub.copy(&feedback);
@@ -1034,9 +1123,13 @@ void Commander::updateMorphOperation()
 	    && setpoint.phase == morph_arm_setpoint_s::PHASE_ABORT
 	    && setpoint.timestamp >= _morph_operation.timestamp && setpoint.timestamp <= now
 	    && now - setpoint.timestamp < 150_ms) {
-		// Use normal landing and its failsafes; neither a false landed indication nor
-		// a missing clearance measurement is sufficient evidence to stop the motors.
-		if (_user_mode_intention.change(vehicle_status_s::NAVIGATION_STATE_AUTO_LAND, ModeChangeSource::User, false, true)) {
+		if (manual_mode && _vehicle_land_detected.landed) {
+			mavlink_log_critical(&_mavlink_log_pub, "Morph takeoff aborted: no clearance");
+			selectMorph(morph_operation_s::MANUAL);
+
+		} else if (_user_mode_intention.change(vehicle_status_s::NAVIGATION_STATE_AUTO_LAND, ModeChangeSource::User, false, true)) {
+			// Use normal landing and its failsafes; neither a false landed indication nor
+			// a missing clearance measurement is sufficient evidence to stop the motors.
 			mavlink_log_critical(&_mavlink_log_pub, "Morph takeoff aborted: no clearance, landing");
 			selectMorph(morph_operation_s::MANUAL);
 		}
@@ -1048,12 +1141,18 @@ void Commander::updateMorphOperation()
 			      && (takeoff ? (morph::takeoffComplete(feedback, setpoint, _morph_operation, now, _vehicle_land_detected.landed))
 				  : (_vehicle_land_detected.landed && setpoint.phase == morph_arm_setpoint_s::PHASE_GROUND
 				     && morph::at(feedback, now, morph::Folded)));
+	const bool manual_takeoff_hold = takeoff && manual_mode && _morph_sw_on && sw_valid;
 
 	if (complete || !morphEnabled() || _vehicle_status.failsafe || (!matching && (_morph_entered || now - _morph_operation.timestamp > 1_s))
-	    || (takeoff && !isArmed() && (_morph_was_armed || now - _morph_operation.timestamp > 3_s))) {
+	    || (takeoff && !isArmed() && (_morph_was_armed || (!manual_takeoff_hold && now - _morph_operation.timestamp > 3_s)))) {
 		selectMorph(morph_operation_s::MANUAL);
 
 	} else {
+		if (manual_takeoff_hold && !isArmed() && now - _morph_operation.timestamp > 1_s) {
+			_morph_operation.timestamp = now;
+			_operation_pub.publish(_morph_operation);
+		}
+
 		_morph_entered |= matching;
 		_morph_was_armed |= isArmed();
 	}
@@ -1106,6 +1205,11 @@ bool Commander::changePilotMode(uint8_t nav_state, ModeChangeSource source, bool
 
 		} else if (land && isArmed() && !_vehicle_land_detected.landed) {
 			mavlink_log_warning(&_mavlink_log_pub, "Land: morph unavailable, landing without folding");
+
+		} else if (morph::manualFlightMode(nav_state)
+			   && (_morph_operation.action == morph_operation_s::TAKEOFF
+			       || _morph_operation.action == morph_operation_s::LAND)) {
+			action = _morph_operation.action;
 		}
 
 		if (action != _morph_operation.action) {

@@ -20,11 +20,13 @@ inline bool attitudeOk(float tilt_cos) { return std::isfinite(tilt_cos) && tilt_
 inline bool downwardRange(const distance_sensor_s &r, uint64_t now)
 {
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
-	device::Device::DeviceId id{};
+	device::Device::DeviceId id {};
 	id.devid = r.device_id;
+
 	if (id.devid_s.bus_type != device::Device::DeviceBusType_SERIAL || id.devid_s.devtype != DRV_DIST_DEVTYPE_SDAM) {
 		return false;
 	}
+
 #endif
 	return r.timestamp && r.timestamp <= now && now - r.timestamp < 100000
 	       && r.orientation == distance_sensor_s::ROTATION_DOWNWARD_FACING && r.signal_quality != 0
@@ -53,11 +55,26 @@ inline bool groundModeNeedsOpenArms(uint8_t nav_state)
 	}
 }
 
+inline bool manualFlightMode(uint8_t nav_state)
+{
+	return nav_state == vehicle_status_s::NAVIGATION_STATE_ALTCTL
+	       || nav_state == vehicle_status_s::NAVIGATION_STATE_POSCTL
+	       || nav_state == vehicle_status_s::NAVIGATION_STATE_POSITION_SLOW;
+}
+
 inline bool takeoffActive(const morph_operation_s &operation, uint8_t nav_state, bool failsafe)
 {
 	return operation.action == morph_operation_s::TAKEOFF && !failsafe
 	       && (nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_TAKEOFF
-		   || (operation.takeoff_hold && nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LOITER));
+		   || (operation.takeoff_hold && nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LOITER)
+		   || manualFlightMode(nav_state));
+}
+
+inline bool landingActive(const morph_operation_s &operation, uint8_t nav_state, bool failsafe)
+{
+	return operation.action == morph_operation_s::LAND && !failsafe
+	       && (nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LAND
+		   || manualFlightMode(nav_state));
 }
 
 inline bool openingConfirmed(const morph_arm_setpoint_s &setpoint, uint64_t operation_stamp, uint64_t now)

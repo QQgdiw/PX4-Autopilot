@@ -170,7 +170,10 @@ static void reviewRegression()
 	assert(!morph::takeoffComplete(fb, out, op, in.now, true));
 	assert(!morph::takeoffComplete(fb, out, op, in.now + 150000, false));
 	fb.angle[1] = 0.0351f; assert(!morph::at(fb, in.now, 0.f));
-	assert(!morph::takeoffActive(op, vehicle_status_s::NAVIGATION_STATE_POSCTL, false));
+	assert(morph::takeoffActive(op, vehicle_status_s::NAVIGATION_STATE_POSCTL, false));
+	assert(morph::takeoffActive(op, vehicle_status_s::NAVIGATION_STATE_ALTCTL, false));
+	assert(!morph::takeoffActive(op, vehicle_status_s::NAVIGATION_STATE_POSCTL, true));
+	assert(!morph::takeoffActive(op, vehicle_status_s::NAVIGATION_STATE_STAB, false));
 	assert(!morph::takeoffActive(op, vehicle_status_s::NAVIGATION_STATE_AUTO_LOITER, true));
 	op.action = morph_operation_s::MANUAL;
 	assert(!morph::takeoffActive(op, vehicle_status_s::NAVIGATION_STATE_AUTO_LOITER, false));

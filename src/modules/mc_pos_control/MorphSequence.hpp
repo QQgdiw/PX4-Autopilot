@@ -25,6 +25,7 @@ public:
 		bool feedback_valid, armed, landed, taking_off, landing, local_valid, attitude_ok;
 		float z;
 		uint8_t z_reset_counter;
+		bool takeoff_requested{true};
 	};
 
 	struct Config {
@@ -193,7 +194,10 @@ public:
 #endif
 					 && angle_ready;
 
-			if (permit_takeoff && !_takeoff_started && !_takeoff_confirmed) {
+			if (!in.takeoff_requested && in.landed) {
+				_takeoff_started = 0;
+
+			} else if (permit_takeoff && in.takeoff_requested && !_takeoff_started && !_takeoff_confirmed) {
 				_takeoff_started = in.now;
 			}
 

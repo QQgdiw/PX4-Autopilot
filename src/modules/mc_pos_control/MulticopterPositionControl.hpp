@@ -161,6 +161,8 @@ private:
 	uORB::Publication<morph_arm_setpoint_s> _arm_target_pub{ORB_ID(morph_arm_setpoint)};
 	bool _gate_morph_takeoff{false};
 	bool _morph_final{false};
+	bool _morph_limit_up{false};
+	bool _morph_limit_down{false};
 #endif
 
 	vehicle_constraints_s _vehicle_constraints {

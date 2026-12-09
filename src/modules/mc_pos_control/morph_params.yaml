@@ -8,15 +8,16 @@ parameters:
         long: |-
           Mode 2 uses Takeoff/Land mode selections and NAV_TAKEOFF/NAV_LAND commands
           for automatic morph sequences, including authorized mode-executor requests.
-          Dedicated morph commands remain available. Other flight modes use manual arm
-          control; grounded non-morph takeoff still requires verified open arms.
+          MORPH_SW_AUX enables pilot-controlled morph takeoff/landing in Position and
+          Altitude modes. Dedicated morph commands remain available. Otherwise, manual
+          arm control applies; grounded non-morph takeoff still requires verified open arms.
           Ground modes without a position controller takeoff gate (including Offboard)
           require verified open arms. Normal Takeoff-to-Hold may finish opening.
       type: enum
       values:
         0: Disabled
         1: Disarmed ground fixture
-        2: Manual arms with automatic Takeoff/Land morphing
+        2: Manual arms with automatic or switch-triggered morph sequences
       default: 2
       min: 0
       max: 2
@@ -88,6 +89,20 @@ parameters:
       description:
         short: Manual arm knob (0 disabled, 1 to 6 selects AUX1 to AUX6).
         long: Match the measured angle to take control after an automatic action.
+      type: int32
+      default: 0
+      min: 0
+      max: 6
+    MORPH_SW_AUX:
+      description:
+        short: Manual morph takeoff/landing 2-position switch (0 disabled, 1 to 6 selects AUX1 to AUX6).
+        long: |-
+          Used in MORPH_MODE=2 for manual morphing takeoff and landing in Position/Altitude modes.
+          An OFF-to-ON edge on the ground prepares rotor idle for manual takeoff;
+          an OFF-to-ON edge in flight enables manual morph landing.
+          OFF cancels ground preparation or airborne landing. During landing,
+          normalized throttle above 0.25 also cancels folding and opens the arms.
+          Initial ON at input startup is not a trigger. Airborne OFF never stops motors.
       type: int32
       default: 0
       min: 0

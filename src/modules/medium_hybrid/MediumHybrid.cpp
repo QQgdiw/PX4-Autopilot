@@ -114,7 +114,7 @@ private:
 		medium::Feedback servo{};
 	};
 	FeedbackFault _feedback_fault{}, _fault_snapshot{};
-	char _port_name[32]{};
+	char _port_name[32] {};
 	medium::ArmState _state;
 	uORB::SubscriptionCallbackWorkItem _mc{this, ORB_ID(actuator_motors_mc)};
 	uORB::SubscriptionCallbackWorkItem _rover{this, ORB_ID(actuator_motors_rover)};
@@ -152,7 +152,7 @@ private:
 	bool _morph_rotor_owner{};
 	bool _armed_flight_latched{};
 	uint64_t _last_arm_update{};
-	int _last_reference[2]{-1, -1};
+	int _last_reference[2] {-1, -1};
 	uint64_t _drive_epoch{};
 	bool _enabled{};
 	bool _stopping{};
@@ -161,6 +161,7 @@ private:
 bool MediumHybrid::start(const char *port)
 {
 	snprintf(_port_name, sizeof(_port_name), "%s", port);
+
 	if (!_bus.openPort(port, setting("SP15_L_ID"), setting("SP15_R_ID"), setting("SP15_1WIRE") == 1)) {
 		PX4_ERR("SP-15D UART or IDs invalid");
 		return false;
@@ -333,10 +334,12 @@ void MediumHybrid::updateMorph(uint64_t now, bool inhibited, bool armed_fresh)
 	feedback.timestamp_sample = math::min(bus.time[0], bus.time[1]);
 
 	const bool valid = _cal.valid() && bus.fresh(now) && bus.positionMode(now) && _state.shape != Shape::Fault;
+
 	for (int i = 0; i < 2; ++i) {
 		feedback.angle[i] = valid ? morph::Folded * float(bus.position[i] - _cal.air[i])
 				    / float(_cal.ground[i] - _cal.air[i]) : NAN;
 	}
+
 	feedback.valid_mask = valid ? 3 : 0;
 
 	if (now - _last_status >= 50_ms) {
@@ -350,20 +353,27 @@ void MediumHybrid::updateMorph(uint64_t now, bool inhibited, bool armed_fresh)
 	const bool stable = _state.shape == Shape::Ground || _state.shape == Shape::Air;
 	const bool prepare = takeoff && recent_request && stable && healthy && !inhibited;
 	const bool nav_fresh = fresh(now, _vehicle.timestamp, 1_s) && !_vehicle.failsafe;
+
 	if (armed_fresh && !_armed.armed) {
 		_armed_flight_latched = false;
+
 	} else if (armed_fresh && _armed.armed && !inhibited && healthy && recent_request && nav_fresh
-		   && ((prepare && _vehicle.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_TAKEOFF)
-		       || (landing && _state.shape == Shape::Air && _vehicle.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LAND))) {
+		   && ((prepare && morph::takeoffActive(_operation, _vehicle.nav_state, false))
+		       || (landing && _state.shape == Shape::Air && morph::landingActive(_operation, _vehicle.nav_state, false)))) {
 		_armed_flight_latched = true;
 	}
 
 	// Keep rotary-wing ownership through the maneuver, cancellation and landing.
 	// Only disarm can return propulsion to the wheels.
 	_morph_rotor_owner = _armed_flight_latched || prepare;
+	const bool unfold_recover = _operation.action == morph_operation_s::MANUAL
+				    && PX4_ISFINITE(_operation.angle) && _operation.angle <= 0.01f
+				    && morph::manualFlightMode(_vehicle.nav_state) && !_land.landed;
 	const bool active_mode = nav_fresh
 				 && (morph::takeoffActive(_operation, _vehicle.nav_state, false)
-				     || (landing && _vehicle.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LAND));
+				     || morph::landingActive(_operation, _vehicle.nav_state, false)
+				     || unfold_recover);
+
 	if (!_morph_rotor_owner || !active_mode || !healthy || inhibited || !armed_fresh
 	    || !fresh(now, _target.timestamp, 150_ms) || _target.timestamp < _operation.timestamp) {
 		_last_reference[0] = _last_reference[1] = -1;
@@ -373,15 +383,21 @@ void MediumHybrid::updateMorph(uint64_t now, bool inhibited, bool armed_fresh)
 	// Restrict SP-15D moves to the phases of the explicitly accepted operation.
 	using T = morph_arm_setpoint_s;
 	const bool allowed = takeoff ? (_target.phase == T::PHASE_OPENING || _target.phase == T::PHASE_FLIGHT)
-			     : (_target.phase == T::PHASE_PRELAND || _target.phase == T::PHASE_FINAL || _target.phase == T::PHASE_GROUND);
+			     : (landing ? (_target.phase == T::PHASE_PRELAND || _target.phase == T::PHASE_FINAL || _target.phase == T::PHASE_GROUND)
+				: (unfold_recover && _target.phase == T::PHASE_HOLD));
+
 	if (!allowed || now - _last_arm_update < 100_ms) { return; }
 
 	int pulse[2];
+
 	for (int i = 0; i < 2; ++i) {
 		const float angle = _target.angle[i];
+
 		if (!PX4_ISFINITE(angle) || angle < 0.f || angle > morph::Folded) { return; }
+
 		pulse[i] = _cal.air[i] + lroundf(angle / morph::Folded * (_cal.ground[i] - _cal.air[i]));
 	}
+
 	if ((pulse[0] != _last_reference[0] || pulse[1] != _last_reference[1]) && _bus.move(pulse, 100)) {
 		_last_reference[0] = pulse[0];
 		_last_reference[1] = pulse[1];
@@ -392,7 +408,8 @@ void MediumHybrid::updateMorph(uint64_t now, bool inhibited, bool armed_fresh)
 void MediumHybrid::captureFeedbackFault(uint64_t now)
 {
 	_feedback_fault = {now, now - _state.started, _rc.timestamp_last_signal, _rc.rc_lost, _rc.rc_failsafe,
-			   _armed, _land, _bus.feedback};
+			   _armed, _land, _bus.feedback
+			  };
 }
 
 void MediumHybrid::publishStatus(uint64_t now, bool landed_fresh)
@@ -459,7 +476,9 @@ void MediumHybrid::publishStatus(uint64_t now, bool landed_fresh)
 	s.propulsion_owner = _state.shape == Shape::Air ? S::PROPULSION_QUAD :
 			     (_state.shape == Shape::Ground ? S::PROPULSION_ROVER : S::PROPULSION_NONE);
 	s.morph_rotor_owner = _morph_rotor_owner;
+
 	if (_morph_rotor_owner) { s.propulsion_owner = S::PROPULSION_QUAD; }
+
 	s.propulsion_ready = s.propulsion_owner != S::PROPULSION_NONE;
 	s.transition_completed_timestamp = s.propulsion_ready ? _state.changed : 0;
 	s.transition_sequence = _sequence;
@@ -468,12 +487,15 @@ void MediumHybrid::publishStatus(uint64_t now, bool landed_fresh)
 	s.landed = landed_fresh && _land.landed;
 	_left_readout.store(_bus.feedback.time[0] ? _bus.feedback.position[0] : -1);
 	_right_readout.store(_bus.feedback.time[1] ? _bus.feedback.position[1] : -1);
+
 	// The control work queue never waits for a console reader.
 	if (pthread_mutex_trylock(&_diag_lock) == 0) {
 		_diag_snapshot = _bus.diagnostics();
+
 		if (_feedback_fault.timestamp && !_fault_snapshot.timestamp) {
 			_fault_snapshot = _feedback_fault;
 		}
+
 		pthread_mutex_unlock(&_diag_lock);
 	}
 
@@ -496,6 +518,7 @@ int MediumHybrid::print_status()
 		 diag.tx_errors, diag.rx_bytes, diag.rx_errors);
 	PX4_INFO("frames=%u echoes=%u late=%u positions=%u modes=%u last=%s", diag.frames, diag.echoes,
 		 diag.late, diag.positions, diag.modes, diag.last_frame[0] ? diag.last_frame : "-");
+
 	if (fault.timestamp) {
 		// Keep signed sample ages: a newer sample than the cycle timestamp also fails fresh().
 		const auto age = [&fault](uint64_t stamp) -> long long {
@@ -507,11 +530,13 @@ int MediumHybrid::print_status()
 			 fault.rc_lost, fault.rc_failsafe, age(fault.land.timestamp), fault.land.landed);
 		PX4_INFO("fault arming age=%lld armed=%d lockdown=%d kill=%d termination=%d", age(fault.armed.timestamp),
 			 fault.armed.armed, fault.armed.lockdown, fault.armed.kill, fault.armed.termination);
+
 		for (int i = 0; i < 2; ++i) {
 			PX4_INFO("fault %s pos=%d age=%lld mode=%d age=%lld", i == 0 ? "left" : "right",
 				 fault.servo.position[i], age(fault.servo.time[i]), fault.servo.mode[i], age(fault.servo.mode_time[i]));
 		}
 	}
+
 	return 0;
 }
 
