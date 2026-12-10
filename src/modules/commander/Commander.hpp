@@ -87,6 +87,7 @@
 #include <uORB/topics/vehicle_command.h>
 #ifdef CONFIG_MC_POS_CONTROL_MORPH
 #include <lib/morph/MorphArmState.hpp>
+#include <lib/morph/MorphSwitch.hpp>
 #include <uORB/topics/morph_operation.h>
 #include <uORB/topics/morph_arm_setpoint.h>
 #endif
@@ -206,8 +207,7 @@ private:
 	bool _morph_was_armed{false};
 	bool _morph_ground_warning{false};
 	int _morph_sw_aux{0};
-	bool _morph_sw_initialized{false};
-	bool _morph_sw_on{false};
+	morph::Switch _morph_switch;
 	uORB::Subscription _arm_feedback_sub{ORB_ID(morph_arm_feedback)};
 	uORB::Subscription _arm_setpoint_sub{ORB_ID(morph_arm_setpoint)};
 	uORB::Publication<morph_operation_s> _operation_pub{ORB_ID(morph_operation)};

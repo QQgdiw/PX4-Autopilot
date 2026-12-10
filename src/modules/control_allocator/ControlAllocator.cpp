@@ -589,24 +589,35 @@ ControlAllocator::update_effectiveness_matrix_if_needed(EffectivenessUpdateReaso
 
 			ActuatorEffectiveness::EffectivenessMatrix &matrix = config.effectiveness_matrices[i];
 
-			for (int n = 0; n < NUM_AXES; n++) {
-				bool all_entries_small = true;
+			const auto remove_weak_axes = [&]() {
+				for (int n = 0; n < NUM_AXES; n++) {
+					bool all_entries_small = true;
 
-				for (int m = 0; m < config.num_actuators_matrix[i]; m++) {
-					if (fabsf(matrix(n, m)) > 0.05f) {
-						all_entries_small = false;
+					for (int m = 0; m < config.num_actuators_matrix[i]; m++) {
+						if (fabsf(matrix(n, m)) > 0.05f) {
+							all_entries_small = false;
+						}
+					}
+
+					if (all_entries_small) {
+						matrix.row(n) = 0.f;
 					}
 				}
-
-				if (all_entries_small) {
-					matrix.row(n) = 0.f;
-				}
-			}
+			};
+			remove_weak_axes();
 
 			// Assign control effectiveness matrix
 			int total_num_actuators = config.num_actuators_matrix[i];
 			_control_allocation[i]->setEffectivenessMatrix(config.effectiveness_matrices[i], config.trim[i],
 					config.linearization_point[i], total_num_actuators, reason == EffectivenessUpdateReason::CONFIGURATION_UPDATE);
+
+			// The actual matrix has been copied into the allocator. Reuse its configuration
+			// workspace for the reference, avoiding another matrix on the work-queue stack.
+			if (reason == EffectivenessUpdateReason::CONFIGURATION_UPDATE && !_handled_motor_failure_bitmask
+			    && _actuator_effectiveness->getNormalizationReference(matrix, i)) {
+				remove_weak_axes();
+				_control_allocation[i]->setNormalizationReference(matrix);
+			}
 		}
 
 		trims.timestamp = hrt_absolute_time();

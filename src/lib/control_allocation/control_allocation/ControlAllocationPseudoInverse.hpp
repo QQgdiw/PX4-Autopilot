@@ -58,6 +58,7 @@ public:
 				    const ActuatorVector &actuator_trim, const ActuatorVector &linearization_point, int num_actuators,
 				    bool update_normalization_scale) override;
 	void setMetricAllocation(bool metric_allocation) { _metric_allocation = metric_allocation; }
+	void setNormalizationReference(const ActuatorEffectiveness::EffectivenessMatrix &reference) override;
 
 protected:
 	matrix::Matrix<float, NUM_ACTUATORS, NUM_AXES> _mix;
@@ -76,4 +77,7 @@ private:
 	void updateControlAllocationMatrixScale();
 	void updateRollPitchScale();
 	bool _normalization_needs_update{false};
+	bool _normalization_reference_pending{false};
+	// The allocator lives on the heap. Keep this workspace off the work-queue stack.
+	ActuatorEffectiveness::EffectivenessMatrix _normalization_reference;
 };

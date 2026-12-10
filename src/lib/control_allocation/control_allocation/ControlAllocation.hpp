@@ -117,6 +117,9 @@ public:
 					    const ActuatorVector &actuator_trim, const ActuatorVector &linearization_point, int num_actuators,
 					    bool update_normalization_scale);
 
+	/** Set scaling from a reference geometry after setting the actual effectiveness matrix. */
+	virtual void setNormalizationReference(const ActuatorEffectiveness::EffectivenessMatrix &reference) {}
+
 	/**
 	 * Get the allocated actuator vector
 	 *

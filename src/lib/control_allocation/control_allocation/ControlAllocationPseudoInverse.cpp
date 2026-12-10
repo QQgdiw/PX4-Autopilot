@@ -59,9 +59,32 @@ ControlAllocationPseudoInverse::setEffectivenessMatrix(
 }
 
 void
+ControlAllocationPseudoInverse::setNormalizationReference(const ActuatorEffectiveness::EffectivenessMatrix &reference)
+{
+	if (!_metric_allocation && !_had_actuator_failure) {
+		// Defer inversion until allocation: the configuration-update caller already
+		// has a large stack frame. Never add the inverse's workspace on top of it.
+		_normalization_reference = reference;
+		_normalization_reference_pending = true;
+		_mix_update_needed = true;
+	}
+}
+
+void
 ControlAllocationPseudoInverse::updatePseudoInverse()
 {
 	if (_mix_update_needed) {
+		if (_normalization_reference_pending) {
+			if (!_metric_allocation && !_had_actuator_failure) {
+				matrix::geninv(_normalization_reference, _mix);
+				updateControlAllocationMatrixScale();
+				_normalization_needs_update = false;
+			}
+
+			_normalization_reference_pending = false;
+		}
+
+		// Always allocate from the measured geometry, including the very first frame.
 		matrix::geninv(_effectiveness, _mix);
 
 		if (!_metric_allocation) {

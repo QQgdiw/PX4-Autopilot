@@ -170,6 +170,9 @@ public:
 	 */
 	virtual bool getEffectivenessMatrix(Configuration &configuration, EffectivenessUpdateReason external_update) { return false;}
 
+	/** Optional fixed geometry used only for normalization, never for actuator allocation. */
+	virtual bool getNormalizationReference(EffectivenessMatrix &reference, int matrix_index) { return false; }
+
 	/**
 	 * Get the current flight phase
 	 *

@@ -975,8 +975,10 @@ bool Commander::morphArmsAndAttitudeReady(const morph_arm_feedback_s &feedback)
 bool Commander::morphLandingReady(const morph_arm_feedback_s &feedback)
 {
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+
 	// Landing still needs a valid range to plan folding above the ground.
 	if (!PX4_ISFINITE(mediumRange())) { return false; }
+
 #endif
 	return morphArmsAndAttitudeReady(feedback);
 }
@@ -1036,8 +1038,7 @@ void Commander::updateMorphOperation()
 
 	if (sw_aux != _morph_sw_aux) {
 		_morph_sw_aux = sw_aux;
-		_morph_sw_initialized = false;
-		_morph_sw_on = false;
+		_morph_switch.reset();
 	}
 
 	if (morphEnabled() && sw_aux >= 1 && sw_aux <= 6) {
@@ -1051,63 +1052,60 @@ void Commander::updateMorphOperation()
 			   && _manual_control_setpoint.timestamp_sample <= now
 			   && (now - _manual_control_setpoint.timestamp_sample) < 300_ms
 			   && PX4_ISFINITE(sw_val);
-		const bool sw_on = sw_valid && sw_val > 0.5f;
+		const bool block_land = !_vehicle_land_detected.landed && _morph_operation.action == morph_operation_s::TAKEOFF;
+		const auto edge = _morph_switch.update(sw_val, sw_valid, now, block_land);
 
-		if (sw_valid) {
+		if (edge != morph::Switch::Edge::None) {
+			const bool rising = edge == morph::Switch::Edge::Rising;
 
-			if (!_morph_sw_initialized) {
-				_morph_sw_on = sw_on;
-				_morph_sw_initialized = true;
+			morph_arm_feedback_s sw_feedback{};
+			_arm_feedback_sub.copy(&sw_feedback);
 
-			} else if (sw_on != _morph_sw_on) {
-				const bool rising = sw_on && !_morph_sw_on;
-				_morph_sw_on = sw_on;
+			if (rising && !_vehicle_status.failsafe) {
+				if (_vehicle_land_detected.landed) {
+					if (!morphTakeoffReady(sw_feedback, false)) {
+						mavlink_log_critical(&_mavlink_log_pub, "Manual morph takeoff denied: check morph feedback and calibration");
 
-				morph_arm_feedback_s sw_feedback{};
-				_arm_feedback_sub.copy(&sw_feedback);
+					} else {
+						bool mode_ok = morph::manualFlightMode(_vehicle_status.nav_state);
 
-				if (rising && !_vehicle_status.failsafe) {
-					if (_vehicle_land_detected.landed) {
-						if (!morphTakeoffReady(sw_feedback, false)) {
-							mavlink_log_critical(&_mavlink_log_pub, "Manual morph takeoff denied: check morph feedback and calibration");
-
-						} else {
-							bool mode_ok = morph::manualFlightMode(_vehicle_status.nav_state);
-
-							if (!mode_ok) {
-								const uint8_t requested_mode = _health_and_arming_checks.canRun(vehicle_status_s::NAVIGATION_STATE_POSCTL)
-											       ? vehicle_status_s::NAVIGATION_STATE_POSCTL : vehicle_status_s::NAVIGATION_STATE_ALTCTL;
-								mode_ok = _user_mode_intention.change(requested_mode, ModeChangeSource::User);
-							}
-
-							if (mode_ok) {
-								selectMorph(morph_operation_s::TAKEOFF);
-								mavlink_log_info(&_mavlink_log_pub, "Manual morph takeoff ready: push throttle");
-							}
+						if (!mode_ok) {
+							const uint8_t requested_mode = _health_and_arming_checks.canRun(vehicle_status_s::NAVIGATION_STATE_POSCTL)
+										       ? vehicle_status_s::NAVIGATION_STATE_POSCTL : vehicle_status_s::NAVIGATION_STATE_ALTCTL;
+							mode_ok = _user_mode_intention.change(requested_mode, ModeChangeSource::User);
 						}
 
-					} else if (isArmed() && morph::manualFlightMode(_vehicle_status.nav_state)) {
-						if (morphLandingReady(sw_feedback)) {
-							selectMorph(morph_operation_s::LAND);
-							mavlink_log_info(&_mavlink_log_pub, "Manual morph land active: descend to fold");
-
-						} else {
-							mavlink_log_warning(&_mavlink_log_pub, "Land: morph unavailable, landing without folding");
+						if (mode_ok) {
+							selectMorph(morph_operation_s::TAKEOFF);
+							mavlink_log_info(&_mavlink_log_pub, "Manual morph takeoff ready: push throttle");
 						}
 					}
 
-				} else if (!rising && morph::manualFlightMode(_vehicle_status.nav_state)) {
-					if (_morph_operation.action == morph_operation_s::LAND) {
-						selectMorph(morph_operation_s::MANUAL, 0.f);
-						mavlink_log_info(&_mavlink_log_pub, "Manual morph land cancelled");
+				} else if (isArmed() && morph::manualFlightMode(_vehicle_status.nav_state)
+					   && _morph_operation.action != morph_operation_s::TAKEOFF) {
+					if (morphLandingReady(sw_feedback)) {
+						selectMorph(morph_operation_s::LAND);
+						mavlink_log_info(&_mavlink_log_pub, "Manual morph land active: descend to fold");
 
-					} else if (_morph_operation.action == morph_operation_s::TAKEOFF && _vehicle_land_detected.landed) {
-						selectMorph(morph_operation_s::MANUAL);
-						mavlink_log_info(&_mavlink_log_pub, "Manual morph takeoff cancelled");
+					} else {
+						mavlink_log_warning(&_mavlink_log_pub, "Land: morph unavailable, landing without folding");
 					}
+				}
+
+			} else if (!rising && morph::manualFlightMode(_vehicle_status.nav_state)) {
+				if (_morph_operation.action == morph_operation_s::LAND) {
+					selectMorph(morph_operation_s::MANUAL, 0.f);
+					mavlink_log_info(&_mavlink_log_pub, "Manual morph land cancelled");
+
+				} else if (_morph_operation.action == morph_operation_s::TAKEOFF && _vehicle_land_detected.landed) {
+					selectMorph(morph_operation_s::MANUAL);
+					mavlink_log_info(&_mavlink_log_pub, "Manual morph takeoff cancelled");
 				}
 			}
 		}
+
+	} else {
+		_morph_switch.reset();
 	}
 
 	if (_morph_operation.action == morph_operation_s::MANUAL) {
@@ -1154,7 +1152,7 @@ void Commander::updateMorphOperation()
 			      && (takeoff ? (morph::takeoffComplete(feedback, setpoint, _morph_operation, now, _vehicle_land_detected.landed))
 				  : (_vehicle_land_detected.landed && setpoint.phase == morph_arm_setpoint_s::PHASE_GROUND
 				     && morph::at(feedback, now, morph::Folded)));
-	const bool manual_takeoff_hold = takeoff && manual_mode && _morph_sw_on && sw_valid;
+	const bool manual_takeoff_hold = takeoff && manual_mode && _morph_switch.on() && sw_valid;
 
 	if (complete || !morphEnabled() || _vehicle_status.failsafe || (!matching && (_morph_entered || now - _morph_operation.timestamp > 1_s))
 	    || (takeoff && !isArmed() && (_morph_was_armed || (!manual_takeoff_hold && now - _morph_operation.timestamp > 3_s)))) {

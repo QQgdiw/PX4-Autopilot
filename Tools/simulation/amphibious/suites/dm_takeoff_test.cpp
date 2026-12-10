@@ -104,6 +104,89 @@ static void allocationTest()
 	std::puts("PASS: allocation sweep, unchanged collective, open-pose equivalence, pending configuration");
 }
 
+static void normalizationReferenceTest()
+{
+	Vector zero{};
+	Control request{};
+	request(0) = .03f;
+	request(1) = -.04f;
+	request(2) = .02f;
+	request(5) = -.2f;
+
+	for (float km : {.015f, .05f}) {
+		ControlAllocationPseudoInverse open_boot, folded_boot;
+
+		for (auto *ca : {&open_boot, &folded_boot}) {
+			ca->setNormalizeRPY(true);
+			ca->setNormalizeRollPitchOnGeometryUpdate(true);
+			ca->setControlSetpoint(request);
+		}
+
+		// Same vehicle, different boot poses: configuration updates must not change units.
+		open_boot.setEffectivenessMatrix(geometry(0, km), zero, zero, 4, true);
+		open_boot.setNormalizationReference(geometry(0, km));
+		open_boot.allocate();
+		folded_boot.setEffectivenessMatrix(geometry(44, km), zero, zero, 4, true);
+		folded_boot.setNormalizationReference(geometry(0, km));
+		folded_boot.allocate();
+
+		for (int angle : {44, 45, 22, 0, 44, 0}) {
+			open_boot.setEffectivenessMatrix(geometry(angle, km), zero, zero, 4, false);
+			open_boot.allocate();
+			folded_boot.setEffectivenessMatrix(geometry(angle, km), zero, zero, 4, true);
+			folded_boot.setNormalizationReference(geometry(0, km));
+			// A feedback update before allocation must retain the reference normalization.
+			folded_boot.setEffectivenessMatrix(geometry(angle, km), zero, zero, 4, false);
+			folded_boot.allocate();
+			assert(Vector(open_boot.getActuatorSetpoint() - folded_boot.getActuatorSetpoint()).norm() < 1e-5f);
+			assert((folded_boot.getEffectivenessMatrix() - geometry(angle, km)).abs().max() < 1e-6f);
+			assert(Control(folded_boot.getAllocatedControl() - request).norm() < 1e-4f);
+		}
+
+		Control thrust{};
+		thrust(5) = -.2f;
+		folded_boot.setEffectivenessMatrix(geometry(45, km), zero, zero, 4, true);
+		folded_boot.setNormalizationReference(geometry(0, km));
+		folded_boot.setControlSetpoint(thrust);
+		folded_boot.allocate();
+		float sum = 0.f;
+
+		for (int i = 0; i < 4; ++i) { sum += folded_boot.getActuatorSetpoint()(i); }
+
+		assert(std::fabs(sum / 4.f - .2f * std::sqrt(2.f)) < 1e-4f);
+
+		// Genuine geometry/CT/KM changes refresh the full-extension reference too.
+		Matrix reference = geometry(0, .03f) * 1.2f;
+		Matrix current = geometry(44, .03f) * 1.2f;
+		reference.row(0) *= 1.1f;
+		current.row(0) *= 1.1f;
+		ControlAllocationPseudoInverse fresh;
+		fresh.setNormalizeRPY(true);
+		fresh.setNormalizeRollPitchOnGeometryUpdate(true);
+
+		for (auto *ca : {&fresh, &folded_boot}) {
+			ca->setEffectivenessMatrix(current, zero, zero, 4, true);
+			ca->setNormalizationReference(reference);
+			ca->setControlSetpoint(request);
+			ca->allocate();
+		}
+
+		assert(Vector(fresh.getActuatorSetpoint() - folded_boot.getActuatorSetpoint()).norm() < 1e-5f);
+		// A reference refresh must never defeat the motor-failure normalization freeze.
+		// This includes a failure detected between queuing the reference and allocation.
+		fresh.setNormalizationReference(geometry(0, .1f));
+
+		for (auto *ca : {&fresh, &folded_boot}) { ca->setHadActuatorFailure(true); }
+
+		folded_boot.setNormalizationReference(geometry(0, .1f));
+		fresh.allocate();
+		folded_boot.allocate();
+		assert(Vector(fresh.getActuatorSetpoint() - folded_boot.getActuatorSetpoint()).norm() < 1e-5f);
+	}
+
+	std::puts("PASS: reference normalization: folded boot, parameter refresh, unfolding, geometry change, failure freeze");
+}
+
 static void sequenceTest()
 {
 	static_assert(morph::Folded > .7853f && morph::Folded < .7855f, "Test the medium geometry");
@@ -204,63 +287,84 @@ static void groundRangeBlindZoneTest()
 	in.landed = false;
 	in.z = -.3f;
 	in.vz = -.3f;
+
 	for (int i = 0; i < 20; ++i) {
 		in.now += 20000;
 		in.sample = in.now;
 		assert(seq.step(in, cfg, out) && out.phase == MorphSequence::Output::PHASE_OPENING);
 	}
+
 	// A first large return establishes an airborne baseline, not proof of clearance.
 	in.range = .4f;
+
 	for (int i = 0; i < 20; ++i) {
 		in.now += 20000;
 		in.sample = in.range_sample = in.now;
 		assert(seq.step(in, cfg, out) && out.phase == MorphSequence::Output::PHASE_OPENING);
 	}
+
 	in.z = -.6f;
 	in.range = .53f;
+
 	for (int i = 0; i < 10; ++i) {
 		in.now += 20000;
 		in.sample = in.range_sample = in.now;
 		assert(seq.step(in, cfg, out));
+
 		if (i < 8) { assert(out.phase == MorphSequence::Output::PHASE_OPENING); }
 	}
+
 	assert(out.phase == MorphSequence::Output::PHASE_FLIGHT && out.angle[0] < morph::Folded);
 
 	// Missing, frozen, or stale ranging must abort within the original takeoff deadline.
 	for (int scenario = 0; scenario < 3; ++scenario) {
 		seq = MorphSequence{};
 		in = {1000000, 1000000, 0, morph::Folded, morph::Folded, NAN, 0.f, .02f,
-			true, true, true, true, false, true, true, 0.f, 0};
+		      true, true, true, true, false, true, true, 0.f, 0
+		     };
 		assert(seq.step(in, cfg, out) && seq.permit_takeoff);
+
 		for (int i = 1; i <= 250; ++i) {
 			in.now += 20000;
 			in.sample = in.now;
 			in.landed = false;
 			in.z = -.3f;
 			in.vz = -.3f;
+
 			if (scenario != 0) { in.range = .2f; in.range_sample = scenario == 1 ? in.now : 1000000; }
+
 			assert(seq.step(in, cfg, out));
+
 			if (i < 250) { assert(out.phase == MorphSequence::Output::PHASE_OPENING); }
 		}
+
 		assert(out.phase == MorphSequence::Output::PHASE_ABORT && !seq.permit_takeoff);
 	}
+
 	// Ground blind-zone handling never relaxes position, attitude or arm validity.
 	for (int scenario = 0; scenario < 3; ++scenario) {
 		seq = MorphSequence{};
 		in = {1000000, 1000000, 0, morph::Folded, morph::Folded, NAN, 0.f, .02f,
-			true, true, true, true, false, true, true, 0.f, 0};
+		      true, true, true, true, false, true, true, 0.f, 0
+		     };
+
 		if (scenario == 0) { in.local_valid = false; }
+
 		if (scenario == 1) { in.attitude_ok = false; }
+
 		if (scenario == 2) { in.feedback_valid = false; }
+
 		seq.step(in, cfg, out);
 		assert(!seq.permit_takeoff);
 	}
+
 	std::puts("PASS: blind-zone liftoff, delayed range anchor, clearance gates and sensor-failure abort");
 }
 
 int main()
 {
 	allocationTest();
+	normalizationReferenceTest();
 	sequenceTest();
 	groundRangeBlindZoneTest();
 }

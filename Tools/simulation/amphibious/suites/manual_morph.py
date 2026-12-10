@@ -20,7 +20,7 @@ class ManualMorphSuite(Suite):
     default_config = "manual_morph"
 
     def run(self, ctx: SuiteContext) -> list[CaseResult]:
-        selected = ctx.cases or ["native", "rc", "joystick", "auto"]
+        selected = ctx.cases or ["native", "rc", "joystick", "auto", "switch_guard"]
         results = []
         for case in selected:
             start = time.monotonic()
@@ -28,7 +28,7 @@ class ManualMorphSuite(Suite):
             try:
                 if case == "native":
                     self.native(ctx)
-                elif case in ("rc", "joystick", "auto"):
+                elif case in ("rc", "joystick", "auto", "switch_guard"):
                     self.flight(ctx, case)
                 else:
                     raise ValueError(f"Unknown manual_morph case: {case}")
@@ -44,6 +44,9 @@ class ManualMorphSuite(Suite):
         exe = out / "motor_gate_test"
         commands = [["c++", "-std=c++14", "-Wall", "-Wextra", "-Werror", "-I", str(REPO_ROOT / "src"),
                      str(SIM_ROOT / "suites/motor_gate_test.cpp"), "-o", str(exe)], [str(exe)]]
+        switch = out / "morph_switch_test"
+        commands.extend([["c++", "-std=c++14", "-Wall", "-Wextra", "-Werror", "-I", str(REPO_ROOT / "src"),
+                          str(SIM_ROOT / "suites/morph_switch_test.cpp"), "-o", str(switch)], [str(switch)]])
         # Run the existing hardware-angle landing/timeout test through the same entry point.
         db = json.loads((ctx.build_dir / "compile_commands.json").read_text())
         entry = next(row for row in db if row["file"].endswith("/MulticopterPositionControl.cpp"))
@@ -75,6 +78,8 @@ class ManualMorphSuite(Suite):
         params = dict(ctx.config["params"])
         if case == "joystick":
             params["COM_RC_IN_MODE"] = 1
+        if case == "switch_guard":
+            params["MORPH_RATE"] = 0.2  # Leave enough unfolding time to exercise a deliberate OFF/ON.
         with SITLSession(ctx.build_dir, out, instance=ctx.instance, params=params) as s:
             gcs = mavlink2.MAVLink(s.link, srcSystem=255, srcComponent=190)
 
@@ -185,6 +190,19 @@ class ManualMorphSuite(Suite):
             stick["switch"] = True
             hold(1)
             stick["throttle"] = 0.7
+            if case == "switch_guard":
+                wait(lambda: s.height_m > 0.4, "liftoff before unfolding completes", 25)
+                assert not arms_open(), "guard test must run while arms are still deploying"
+                stick["switch"] = False
+                hold(0.3)
+                stick["switch"] = True
+                hold(0.3)
+                assert operation(1), "airborne OFF/ON must not preempt TAKEOFF"
+                stick["throttle"] = 0
+                wait(arms_open, "complete deployment with inhibited switch ON", 20)
+                hold(0.5)
+                assert operation(0), "inhibited ON must not become a deferred LAND after deployment"
+                stick["throttle"] = 0.7
             wait(lambda: s.height_m > 2.0, "manual liftoff", 25)
             stick["throttle"] = 0
             hold(3)

@@ -56,16 +56,34 @@ public:
 			return false;
 		}
 
+		const int count = computeMatrix(config.effectiveness_matrices[config.selected_matrix], _angle[0], _angle[1]);
+
+		if (count != 4) {
+			return false;
+		}
+
+		config.actuatorsAdded(ActuatorType::MOTORS, count);
+		return true;
+	}
+
+	bool getNormalizationReference(EffectivenessMatrix &reference, int matrix_index) override
+	{
+		return matrix_index == 0 && computeMatrix(reference, 0.f, 0.f) == 4;
+	}
+
+private:
+	int computeMatrix(EffectivenessMatrix &matrix, float left_angle, float right_angle) const
+	{
 		auto geometry = _mc_rotors.geometry();
 
 		if (geometry.num_rotors != 4) {
-			return false;
+			return 0;
 		}
 
 		for (int i = 0; i < 4; ++i) {
 			const bool right = i == 0 || i == 3;
 			const float side = right ? 1.f : -1.f;
-			const float angle = side * _angle[right ? 1 : 0];
+			const float angle = side * (right ? right_angle : left_angle);
 			const float s = sinf(angle);
 			const float c = cosf(angle);
 			const float y = side * 0.015f;
@@ -75,7 +93,7 @@ public:
 			geometry.rotors[i].axis = matrix::Vector3f(0.f, s, -c);
 		}
 
-		auto &matrix = config.effectiveness_matrices[config.selected_matrix];
+		matrix.setZero();
 		const int count = ActuatorEffectivenessRotors::computeEffectivenessMatrix(geometry, matrix);
 
 		// The position controller requests vertical body thrust; four motors
@@ -84,11 +102,9 @@ public:
 			matrix(4, i) = 0.f;
 		}
 
-		config.actuatorsAdded(ActuatorType::MOTORS, count);
-		return true;
+		return count;
 	}
 
-private:
 	static bool validAngle(float angle) { return PX4_ISFINITE(angle) && angle >= -0.03f && angle <= (morph::Folded + 0.03f); }
 	uORB::Subscription _feedback{ORB_ID(morph_arm_feedback)};
 	uint64_t _last_sample{};
