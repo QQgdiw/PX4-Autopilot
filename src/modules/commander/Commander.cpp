@@ -956,19 +956,28 @@ float Commander::mediumRange()
 }
 #endif
 
-bool Commander::morphLandingReady(const morph_arm_feedback_s &feedback)
+bool Commander::morphArmsAndAttitudeReady(const morph_arm_feedback_s &feedback)
 {
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
 	vehicle_attitude_s attitude {};
 
 	if (_param_ca_airframe.get() != 16 || !_flip_attitude_sub.copy(&attitude) || !attitude.timestamp
 	    || hrt_elapsed_time(&attitude.timestamp) >= 150_ms
-	    || !morph::attitudeOk(matrix::Quatf(attitude.q).dcm_z()(2)) || !PX4_ISFINITE(mediumRange())) {
+	    || !morph::attitudeOk(matrix::Quatf(attitude.q).dcm_z()(2))) {
 		return false;
 	}
 
 #endif
 	return morph::healthy(feedback, hrt_absolute_time());
+}
+
+bool Commander::morphLandingReady(const morph_arm_feedback_s &feedback)
+{
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	// Landing still needs a valid range to plan folding above the ground.
+	if (!PX4_ISFINITE(mediumRange())) { return false; }
+#endif
+	return morphArmsAndAttitudeReady(feedback);
 }
 
 bool Commander::morphTakeoffReady(const morph_arm_feedback_s &feedback)
@@ -983,7 +992,9 @@ bool Commander::morphTakeoffReady(const morph_arm_feedback_s &feedback)
 
 #endif
 	const float lift = _morph_params.lift.get();
-	return _vehicle_land_detected.landed && morphLandingReady(feedback) && lift > 0.f && lift <= morph::Folded;
+	// A grounded sensor can be inside its blind zone. The sequence must confirm
+	// fresh range growth after takeoff before unfolding, or abort on its deadline.
+	return _vehicle_land_detected.landed && morphArmsAndAttitudeReady(feedback) && lift > 0.f && lift <= morph::Folded;
 }
 
 void Commander::selectMorph(uint8_t action, float angle)

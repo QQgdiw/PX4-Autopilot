@@ -12,7 +12,7 @@
 
 using namespace medium;
 
-static const Calibration calibration{{800, 2200}, {2200, 800}, 20, 1000};
+static const Calibration calibration{{800, 2200}, {2200, 800}, 20, 1000, 2500};
 
 static void sample(Feedback &f, uint64_t t, int left, int right)
 {
@@ -73,6 +73,61 @@ static void testState()
 	assert(interrupted.request(Shape::Air, calibration, f, 4600000, true));
 	interrupted.observe(calibration, f, 4900000, true);
 	assert(interrupted.shape == Shape::Fault && interrupted.fault == Fault::Feedback);
+}
+
+static void testIndependentTimeout()
+{
+	Calibration c = calibration;
+	c.travel_ms = 1500;
+	c.timeout_ms = 4500;
+	assert(c.valid());
+	Feedback f{};
+	ArmState delayed;
+	sample(f, 100000, 800, 2200);
+	assert(delayed.request(Shape::Ground, c, f, 100000, true));
+	// A fresh but incomplete transition survives the former 3000 ms deadline.
+	sample(f, 3200000, 2170, 825);
+	delayed.observe(c, f, 3200000, true);
+	assert(delayed.shape == Shape::Moving);
+	// An average near the target cannot replace two individually valid endpoints.
+	sample(f, 3300000, 2175, 775);
+	delayed.observe(c, f, 3300000, true);
+	assert(delayed.shape == Shape::Moving);
+	sample(f, 3400000, 2200, 800);
+	delayed.observe(c, f, 3400000, true);
+	assert(delayed.shape == Shape::Moving);
+	sample(f, 3470000, 2200, 800);
+	delayed.observe(c, f, 3470000, true);
+	assert(delayed.shape == Shape::Ground && delayed.fault == Fault::None);
+
+	ArmState expired;
+	sample(f, 100000, 800, 2200);
+	assert(expired.request(Shape::Ground, c, f, 100000, true));
+	sample(f, 4600000, 2170, 825);
+	expired.observe(c, f, 4600000, true);
+	assert(expired.shape == Shape::Moving);
+	sample(f, 4600001, 2170, 825);
+	expired.observe(c, f, 4600001, true);
+	assert(expired.shape == Shape::Fault && expired.fault == Fault::Timeout);
+	sample(f, 4700000, 2200, 800);
+	expired.observe(c, f, 4700000, true);
+	assert(expired.shape == Shape::Fault); // Late arrival does not clear a fault.
+
+	// Changing motion speed does not move the independent timeout deadline.
+	c.travel_ms = 3000;
+	ArmState slower;
+	sample(f, 100000, 800, 2200);
+	assert(slower.request(Shape::Ground, c, f, 100000, true));
+	sample(f, 4600001, 2170, 825);
+	slower.observe(c, f, 4600001, true);
+	assert(slower.shape == Shape::Fault && slower.fault == Fault::Timeout);
+
+	for (int timeout : {0, 199, 3000, 60001}) {
+		c.timeout_ms = timeout;
+		assert(!c.valid());
+		ArmState invalid;
+		assert(!invalid.request(Shape::Ground, c, f, 4600001, true));
+	}
 }
 
 static void reply(int fd, const char *data)
@@ -147,6 +202,54 @@ static void testBus()
 	close(slave);
 }
 
+static void testIndependentCommandsAndPriority()
+{
+	int master, slave;
+	char tty[128];
+	assert(openpty(&master, &slave, tty, nullptr, nullptr) == 0);
+	assert(fcntl(master, F_SETFL, O_NONBLOCK) == 0);
+	Sp15Bus bus;
+	assert(bus.openPort(tty, 1, 2, false));
+	assert(bus.moveOne(0, 2205, 100));
+	assert(bus.moveOne(1, 795, 200));
+	assert(bus.moveOne(0, 2200, 100)); // Updating one side preserves the other's pending command.
+	assert(bus.poll(20000));
+	expectFrame(master, "#001P2200T0100!#002P0795T0200!");
+	assert(bus.moveOne(1, 800, 100));
+	assert(bus.poll(40000));
+	expectFrame(master, "#002P0800T0100!");
+	assert(!bus.moveOne(2, 800, 100) && !bus.moveOne(0, 2501, 100));
+	bus.prioritizePosition(true);
+	const unsigned sides[] {0, 1, 0, 0, 1, 0, 1, 1};
+	uint64_t now = 40000;
+	for (unsigned i = 0; i < 16; ++i) {
+		now += 20000;
+		assert(bus.poll(now));
+		const bool mode = i % 8 == 3 || i % 8 == 7;
+		const unsigned id = sides[i % 8] + 1;
+		char query[20], answer[20];
+		snprintf(query, sizeof(query), "#%03u%s!", id, mode ? "PMOD" : "PRAD");
+		snprintf(answer, sizeof(answer), mode ? "#%03uPMOD1!" : "#%03uP1500!", id);
+		expectFrame(master, query);
+		reply(master, answer);
+		assert(bus.poll(now + 5000));
+	}
+	assert(bus.feedback.fresh(now + 5000) && bus.feedback.positionMode(now + 5000));
+	assert(bus.diagnostics().positions == 12 && bus.diagnostics().modes == 4);
+	assert(bus.moveOne(0, 2205, 100));
+	bus.stop();
+	assert(!bus.moveOne(1, 795, 100));
+	assert(bus.poll(now + 20000));
+	expectFrame(master, "#001PDST!");
+	assert(bus.poll(now + 40000));
+	expectFrame(master, "#002PDST!");
+	bus.prioritizePosition(false);
+	assert(bus.poll(now + 60000));
+	expectFrame(master, "#001PRAD!");
+	close(master);
+	close(slave);
+}
+
 static void testMotors()
 {
 	actuator_motors_s flight{}, ground{};
@@ -206,7 +309,9 @@ static void testMotors()
 int main()
 {
 	testState();
+	testIndependentTimeout();
 	testMotors();
 	testBus();
+	testIndependentCommandsAndPriority();
 	puts("PASS: arm state, motor routing and SP-15D UART PTY regressions");
 }

@@ -191,8 +191,76 @@ static void sequenceTest()
 	std::puts("PASS: retry captures fresh clearance anchors instead of reusing the failed attempt");
 }
 
+static void groundRangeBlindZoneTest()
+{
+	MorphSequence::Config cfg{2, 0.f, morph::Folded, 0.f, -1.f, .50f, .74f, .30f};
+	cfg.takeoff_timeout = 5.f;
+	MorphSequence seq;
+	MorphSequence::Output out{};
+	MorphSequence::Input in{1000000, 1000000, 0, morph::Folded, morph::Folded, NAN, 0.f, .02f,
+				true, true, true, true, false, true, true, 0.f, 0};
+	assert(seq.step(in, cfg, out) && seq.permit_takeoff);
+	// Local climb alone cannot open arms; no valid range existed on the ground.
+	in.landed = false;
+	in.z = -.3f;
+	in.vz = -.3f;
+	for (int i = 0; i < 20; ++i) {
+		in.now += 20000;
+		in.sample = in.now;
+		assert(seq.step(in, cfg, out) && out.phase == MorphSequence::Output::PHASE_OPENING);
+	}
+	// A first large return establishes an airborne baseline, not proof of clearance.
+	in.range = .4f;
+	for (int i = 0; i < 20; ++i) {
+		in.now += 20000;
+		in.sample = in.range_sample = in.now;
+		assert(seq.step(in, cfg, out) && out.phase == MorphSequence::Output::PHASE_OPENING);
+	}
+	in.z = -.6f;
+	in.range = .53f;
+	for (int i = 0; i < 10; ++i) {
+		in.now += 20000;
+		in.sample = in.range_sample = in.now;
+		assert(seq.step(in, cfg, out));
+		if (i < 8) { assert(out.phase == MorphSequence::Output::PHASE_OPENING); }
+	}
+	assert(out.phase == MorphSequence::Output::PHASE_FLIGHT && out.angle[0] < morph::Folded);
+
+	// Missing, frozen, or stale ranging must abort within the original takeoff deadline.
+	for (int scenario = 0; scenario < 3; ++scenario) {
+		seq = MorphSequence{};
+		in = {1000000, 1000000, 0, morph::Folded, morph::Folded, NAN, 0.f, .02f,
+			true, true, true, true, false, true, true, 0.f, 0};
+		assert(seq.step(in, cfg, out) && seq.permit_takeoff);
+		for (int i = 1; i <= 250; ++i) {
+			in.now += 20000;
+			in.sample = in.now;
+			in.landed = false;
+			in.z = -.3f;
+			in.vz = -.3f;
+			if (scenario != 0) { in.range = .2f; in.range_sample = scenario == 1 ? in.now : 1000000; }
+			assert(seq.step(in, cfg, out));
+			if (i < 250) { assert(out.phase == MorphSequence::Output::PHASE_OPENING); }
+		}
+		assert(out.phase == MorphSequence::Output::PHASE_ABORT && !seq.permit_takeoff);
+	}
+	// Ground blind-zone handling never relaxes position, attitude or arm validity.
+	for (int scenario = 0; scenario < 3; ++scenario) {
+		seq = MorphSequence{};
+		in = {1000000, 1000000, 0, morph::Folded, morph::Folded, NAN, 0.f, .02f,
+			true, true, true, true, false, true, true, 0.f, 0};
+		if (scenario == 0) { in.local_valid = false; }
+		if (scenario == 1) { in.attitude_ok = false; }
+		if (scenario == 2) { in.feedback_valid = false; }
+		seq.step(in, cfg, out);
+		assert(!seq.permit_takeoff);
+	}
+	std::puts("PASS: blind-zone liftoff, delayed range anchor, clearance gates and sensor-failure abort");
+}
+
 int main()
 {
 	allocationTest();
 	sequenceTest();
+	groundRangeBlindZoneTest();
 }

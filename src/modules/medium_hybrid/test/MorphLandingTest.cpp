@@ -31,7 +31,9 @@ int main()
 	in.landed = in.taking_off = true;
 	in.range = NAN;
 	in.range_sample = 0;
-	assert(sequence.step(in, cfg, output) && !sequence.permit_takeoff);
+	assert(sequence.step(in, cfg, output) && sequence.permit_takeoff);
+	assert(output.phase == MorphSequence::Output::PHASE_OPENING);
+	assert(std::fabs(output.angle[0] - morph::Folded) < .01f);
 	in.now += 20000;
 	in.sample = in.range_sample = in.now;
 	in.range = .25f;

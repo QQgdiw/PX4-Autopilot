@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "Sp15Bus.hpp"
+#include "ArmAssist.hpp"
 #include "MotorRouting.hpp"
 #include <lib/morph/MorphArmState.hpp>
 #include <uORB/topics/vehicle_status.h>
@@ -102,7 +103,11 @@ private:
 	bool start(const char *port);
 
 	medium::Calibration _cal{{setting("SP15_L_AIR"), setting("SP15_R_AIR")},
-		{setting("SP15_L_GND"), setting("SP15_R_GND")}, setting("SP15_TOL"), setting("SP15_MOVE_MS")};
+		{setting("SP15_L_GND"), setting("SP15_R_GND")}, setting("SP15_TOL"), setting("SP15_MOVE_MS"),
+		setting("SP15_TIMEOUT_MS"), setting("SP15_BST_EN"), setting("SP15_BST_OFF"),
+		setting("SP15_BST_MS"), setting("SP15_STALL_MS"), setting("SP15_STALL_STEP")};
+	medium::ArmAssist _assist;
+	unsigned _assist_active_snapshot{}, _assist_used_snapshot{};
 	medium::Sp15Bus _bus;
 	pthread_mutex_t _diag_lock = PTHREAD_MUTEX_INITIALIZER;
 	medium::Sp15Bus::Diagnostics _diag_snapshot{};
@@ -260,6 +265,7 @@ void MediumHybrid::Run()
 	}
 
 	if (now - _last_io >= 5_ms) {
+		_bus.prioritizePosition(_state.shape == Shape::Moving && _cal.boost_enabled == 1);
 		if (!_bus.poll(now) && _state.shape == Shape::Moving) {
 			_state.fail(medium::Fault::Write, now);
 		}
@@ -269,7 +275,21 @@ void MediumHybrid::Run()
 
 	const bool previous_owner = _morph_rotor_owner;
 	updateMorph(now, inhibited, armed_fresh);
-	_state.observe(_cal, _bus.feedback, now, disarmed || _morph_rotor_owner);
+	if (_state.shape == Shape::Moving && !_morph_rotor_owner && disarmed && !inhibited && link
+	    && landed_fresh && _land.landed && now - _state.started <= uint64_t(_cal.timeout_ms) * 1000) {
+		const auto command = _assist.update(_cal, _bus.feedback, now);
+		if (_assist.failed()) {
+			captureFeedbackFault(now);
+			_state.fail(medium::Fault::Feedback, now);
+			PX4_ERR("Manual arm assist stopped: excessive arm mismatch");
+		}
+		for (unsigned i = 0; i < 2; ++i) {
+			if ((command.mask & (1u << i)) && !_bus.moveOne(i, command.position[i], 100)) {
+				_state.fail(medium::Fault::Write, now);
+			}
+		}
+	}
+	_state.observe(_cal, _bus.feedback, now, disarmed || _morph_rotor_owner, _assist.confirmed());
 
 	if (previous == Shape::Moving && _state.fault == medium::Fault::Feedback && !_feedback_fault.timestamp) {
 		// observe() can also detect an invalid mode in the reply just processed by poll().
@@ -287,6 +307,7 @@ void MediumHybrid::Run()
 
 			if (_state.request(target, _cal, _bus.feedback, now, disarmed && landed_fresh && _land.landed && !inhibited)) {
 				++_sequence;
+				_assist.start(target, _cal, now);
 
 				if (!_bus.move(target == Shape::Ground ? _cal.ground : _cal.air, _cal.travel_ms)) {
 					_state.fail(medium::Fault::Write, now);
@@ -300,6 +321,7 @@ void MediumHybrid::Run()
 
 	if (previous != Shape::Fault && _state.shape == Shape::Fault) {
 		_bus.stop();
+		_assist.cancel();
 		PX4_ERR("Arm transition fault %d", int(_state.fault));
 	}
 
@@ -471,6 +493,8 @@ void MediumHybrid::publishStatus(uint64_t now, bool landed_fresh)
 	// The control work queue never waits for a console reader.
 	if (pthread_mutex_trylock(&_diag_lock) == 0) {
 		_diag_snapshot = _bus.diagnostics();
+		_assist_active_snapshot = _assist.activeMask();
+		_assist_used_snapshot = _assist.usedMask();
 		if (_feedback_fault.timestamp && !_fault_snapshot.timestamp) {
 			_fault_snapshot = _feedback_fault;
 		}
@@ -488,10 +512,16 @@ int MediumHybrid::print_status()
 	PX4_INFO("state %u, calibration %s, left %d right %d, feedback %s",
 		 unsigned(status.current_state), _cal.valid() ? "valid" : "missing",
 		 _left_readout.load(), _right_readout.load(), status.actuator_online ? "fresh" : "stale");
+	PX4_INFO("SP15 move_ms=%d timeout_ms=%d", _cal.travel_ms, _cal.timeout_ms);
 	pthread_mutex_lock(&_diag_lock);
 	const auto diag = _diag_snapshot;
 	const auto fault = _fault_snapshot;
+	const unsigned assist_active = _assist_active_snapshot;
+	const unsigned assist_used = _assist_used_snapshot;
 	pthread_mutex_unlock(&_diag_lock);
+	PX4_INFO("SP15 assist=%d offset=%d duration_ms=%d stall_ms=%d active_mask=%u used_mask=%u",
+		 _cal.boost_enabled, _cal.boost_offset, _cal.boost_ms, _cal.stall_ms, assist_active, assist_used);
+	PX4_INFO("SP15 stall_step=%d position units", _cal.stall_step);
 	PX4_INFO("SP15 %s queries=%u tx_errors=%u rx_bytes=%u rx_errors=%u", _port_name, diag.queries,
 		 diag.tx_errors, diag.rx_bytes, diag.rx_errors);
 	PX4_INFO("frames=%u echoes=%u late=%u positions=%u modes=%u last=%s", diag.frames, diag.echoes,

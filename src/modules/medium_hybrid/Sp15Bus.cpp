@@ -242,17 +242,27 @@ bool Sp15Bus::poll(uint64_t now)
 		return send(command, n);
 	}
 
-	if (_outgoing_size) {
-		const bool ok = send(_outgoing, _outgoing_size);
-		_outgoing_size = 0;
+	if (_move_mask) {
+		char outgoing[40];
+		size_t size = 0;
+		for (unsigned i = 0; i < 2; ++i) {
+			if (_move_mask & (1u << i)) {
+				size += snprintf(outgoing + size, sizeof(outgoing) - size, "#%03dP%04dT%04d!",
+						 _id[i], _move_target[i], _move_ms[i]);
+			}
+		}
+		const bool ok = send(outgoing, size);
+		_move_mask = 0;
 		_pending = -1;
 		_last_query = now;
 		return ok;
 	}
 
 	char query[12];
-	const unsigned side = _slot % 2;
-	_query_mode = _slot >= 2;
+	// Moving manually: position gaps are <=60 ms without command slots, modes <=160 ms.
+	static constexpr unsigned position_sides[] {0, 1, 0, 0, 1, 0, 1, 1};
+	const unsigned side = _position_priority ? position_sides[_slot] : _slot % 2;
+	_query_mode = _position_priority ? (_slot == 3 || _slot == 7) : _slot >= 2;
 	const int n = snprintf(query, sizeof(query), "#%03d%s!", _id[side], _query_mode ? "PMOD" : "PRAD");
 	_pending = send(query, n) ? static_cast<int>(side) : -1;
 
@@ -261,7 +271,7 @@ bool Sp15Bus::poll(uint64_t now)
 	}
 
 	_last_query = now;
-	_slot = (_slot + 1) % 4;
+	_slot = (_slot + 1) % (_position_priority ? 8 : 4);
 	return true;
 }
 
@@ -273,16 +283,25 @@ bool Sp15Bus::move(const int (&target)[2], int travel_ms)
 	}
 
 	// Send in the next bus slot so neither command collides with a query reply.
+	return moveOne(0, target[0], travel_ms) && moveOne(1, target[1], travel_ms);
+}
+
+bool Sp15Bus::moveOne(unsigned side, int target, int travel_ms)
+{
+	if (side > 1 || target < 500 || target > 2500 || travel_ms < 100 || travel_ms > 9000 || _stop_side < 2) {
+		return false;
+	}
 	_pending = -1;
-	_outgoing_size = snprintf(_outgoing, sizeof(_outgoing), "#%03dP%04dT%04d!#%03dP%04dT%04d!",
-				  _id[0], target[0], travel_ms, _id[1], target[1], travel_ms);
+	_move_target[side] = target;
+	_move_ms[side] = travel_ms;
+	_move_mask |= 1u << side;
 	return true;
 }
 
 void Sp15Bus::stop()
 {
 	_pending = -1;
-	_outgoing_size = 0;
+	_move_mask = 0;
 	_stop_side = 0;
 }
 

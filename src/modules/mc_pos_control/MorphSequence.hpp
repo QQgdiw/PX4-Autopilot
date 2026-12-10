@@ -128,7 +128,10 @@ public:
 
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
 
-		if (in.taking_off && in.armed && in.landed && range_fresh && !std::isfinite(_opening_range)) {
+		if (in.taking_off && in.armed && range_fresh && !std::isfinite(_opening_range)) {
+			// Ground range may be below the sensor minimum. Use the first valid
+			// return as a baseline, including after liftoff; never treat it as
+			// clearance by itself. Subsequent measured growth is still required.
 			_opening_range = in.range;
 		}
 
@@ -187,11 +190,7 @@ public:
 			const bool angle_ready = folded_takeoff
 						 ? std::fabs(in.left - goal) <= 0.035f && std::fabs(in.right - goal) <= 0.035f
 						 : math::max(in.left, in.right) <= cfg.lift;
-			permit_takeoff = calibrated && in.local_valid && in.attitude_ok
-#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
-					 && range_fresh && std::isfinite(_opening_range)
-#endif
-					 && angle_ready;
+			permit_takeoff = calibrated && in.local_valid && in.attitude_ok && angle_ready;
 
 			if (permit_takeoff && !_takeoff_started && !_takeoff_confirmed) {
 				_takeoff_started = in.now;

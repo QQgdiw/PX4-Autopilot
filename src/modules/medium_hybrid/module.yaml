@@ -71,6 +71,83 @@ parameters:
         min: 100
         max: 9000
         reboot_required: true
+      SP15_TIMEOUT_MS:
+        description:
+          short: Total arm transition timeout
+          long: |
+            Total time allowed from a manual arm transition request until both
+            arms are confirmed at the endpoint. Independent of the commanded
+            servo travel time. Must be greater than SP15_MOVE_MS; otherwise
+            the arm configuration is invalid and transitions are rejected.
+        type: int32
+        default: 4500
+        min: 200
+        max: 60000
+        unit: ms
+        reboot_required: true
+      SP15_BST_EN:
+        description:
+          short: Enable disarmed manual arm endpoint assist
+          long: |
+            Requires mechanical stops at both calibrated endpoints. Allows one
+            bounded endpoint target bias per arm per manual transition, then
+            restores the real endpoint and checks settling. Never used for
+            automatic morph takeoff or landing. Keep disabled until bench tested.
+        type: int32
+        default: 0
+        min: 0
+        max: 1
+        reboot_required: true
+      SP15_BST_OFF:
+        description:
+          short: Manual assist bias in servo position units
+          long: |
+            Temporary command offset beyond the real endpoint, not a torque setting.
+            Both biased endpoint commands must remain within 500 to 2500.
+        type: int32
+        default: 5
+        min: 1
+        max: 50
+        reboot_required: true
+      SP15_BST_MS:
+        description:
+          short: Maximum manual endpoint assist duration
+          long: |
+            Measured from queuing the biased command. The serial command slot
+            adds up to 20 ms scheduling delay under normal operation. The real
+            endpoint is restored earlier when feedback enters endpoint tolerance.
+        type: int32
+        default: 200
+        min: 100
+        max: 1000
+        unit: ms
+        reboot_required: true
+      SP15_STALL_MS:
+        description:
+          short: Endpoint stall time before manual assist
+          long: |
+            After the commanded travel time, assist requires fresh feedback near
+            the endpoint without at least SP15_STALL_STEP position units of forward
+            progress for this duration. Assist never extends SP15_TIMEOUT_MS.
+        type: int32
+        default: 300
+        min: 100
+        max: 2000
+        unit: ms
+        reboot_required: true
+      SP15_STALL_STEP:
+        description:
+          short: Progress needed to reset the manual stall timer
+          long: |
+            Net forward movement in servo position units relative to the last
+            progress reference. Reaching this amount resets SP15_STALL_MS and
+            captures a new reference. Larger values classify slower movement as
+            stalled more readily. Independent of endpoint tolerance SP15_TOL.
+        type: int32
+        default: 2
+        min: 1
+        max: 50
+        reboot_required: true
       SP15_1WIRE:
         description:
           short: Native single wire on UART TX (0 uses a half-duplex adapter)

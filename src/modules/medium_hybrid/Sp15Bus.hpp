@@ -24,6 +24,8 @@ public:
 	bool openPort(const char *port, int left, int right, bool single_wire);
 	bool poll(uint64_t now);
 	bool move(const int (&target)[2], int travel_ms);
+	bool moveOne(unsigned side, int target, int travel_ms);
+	void prioritizePosition(bool enable) { if (_position_priority != enable) { _slot = 0; } _position_priority = enable; }
 	void stop();
 	bool stopPending(uint64_t now) const;
 	Feedback feedback{};
@@ -45,8 +47,9 @@ private:
 	char _frame[12] {};
 	Diagnostics _diag{};
 	size_t _length{};
-	char _outgoing[40] {};
-	size_t _outgoing_size{};
+	int _move_target[2] {}, _move_ms[2] {};
+	unsigned _move_mask{};
+	bool _position_priority{};
 	int _stop_side{2};
 };
 }

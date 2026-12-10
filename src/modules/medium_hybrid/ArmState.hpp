@@ -14,10 +14,23 @@ struct Calibration {
 	int ground[2];
 	int tolerance;
 	int travel_ms;
+	int timeout_ms;
+	int boost_enabled{0};
+	int boost_offset{5};
+	int boost_ms{200};
+	int stall_ms{300};
+	int stall_step{2};
 
 	bool valid() const
 	{
-		if (tolerance < 1 || tolerance > 100 || travel_ms < 100 || travel_ms > 9000) {
+		if (tolerance < 1 || tolerance > 100 || travel_ms < 100 || travel_ms > 9000
+		    || timeout_ms < 200 || timeout_ms > 60000 || timeout_ms <= travel_ms) {
+			return false;
+		}
+
+		if (boost_enabled != 0 && (boost_enabled != 1 || boost_offset < 1 || boost_offset > 50
+		    || boost_ms < 100 || boost_ms > 1000 || stall_ms < 100 || stall_ms > 2000
+		    || stall_step < 1 || stall_step > 50)) {
 			return false;
 		}
 
@@ -25,6 +38,16 @@ struct Calibration {
 			if (air[i] < 500 || air[i] > 2500 || ground[i] < 500 || ground[i] > 2500
 			    || abs(air[i] - ground[i]) <= 2 * tolerance) {
 				return false;
+			}
+
+			if (boost_enabled) {
+				const int direction = ground[i] > air[i] ? 1 : -1;
+				const int air_command = air[i] - direction * boost_offset;
+				const int ground_command = ground[i] + direction * boost_offset;
+
+				if (air_command < 500 || air_command > 2500 || ground_command < 500 || ground_command > 2500) {
+					return false;
+				}
 			}
 		}
 
@@ -81,7 +104,7 @@ public:
 		set(Shape::Fault, now);
 	}
 
-	void observe(const Calibration &c, const Feedback &f, uint64_t now, bool disarmed)
+	void observe(const Calibration &c, const Feedback &f, uint64_t now, bool disarmed, bool allow_settle = true)
 	{
 		if (shape == Shape::Fault) {
 			return;
@@ -95,7 +118,7 @@ public:
 				return;
 			}
 
-			if (now - started > uint64_t(c.travel_ms + 1500) * 1000) {
+			if (now - started > uint64_t(c.timeout_ms) * 1000) {
 				fail(Fault::Timeout, now);
 				return;
 			}
@@ -104,7 +127,7 @@ public:
 				return;
 			}
 
-			const bool at_target = f.matches(target == Shape::Air ? c.air : c.ground, c.tolerance);
+			const bool at_target = allow_settle && f.matches(target == Shape::Air ? c.air : c.ground, c.tolerance);
 
 			if (settled(at_target ? target : Shape::Unknown, f) && now - started >= uint64_t(c.travel_ms) * 1000) {
 				set(target, now);

@@ -192,6 +192,7 @@ private:
 	} _morph_params{this};
 	bool morphEnabled() const { return _morph_params.mode.get() == 2; }
 	bool morphTakeoffReady(const morph_arm_feedback_s &feedback);
+	bool morphArmsAndAttitudeReady(const morph_arm_feedback_s &feedback);
 	bool morphLandingReady(const morph_arm_feedback_s &feedback);
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
 	float mediumRange();
