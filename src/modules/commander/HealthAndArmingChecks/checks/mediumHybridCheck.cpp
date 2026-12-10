@@ -89,10 +89,14 @@ void MediumHybridCheck::checkAndReport(const Context &context, Report &reporter)
 	if (valid && driving && !status.morph_rotor_owner) {
 		using V = vehicle_status_s;
 		const uint32_t ground_modes = (1u << V::NAVIGATION_STATE_MANUAL) | (1u << V::NAVIGATION_STATE_POSCTL)
-					     | (1u << V::NAVIGATION_STATE_AUTO_MISSION) | (1u << V::NAVIGATION_STATE_AUTO_LOITER)
-					     | (1u << V::NAVIGATION_STATE_AUTO_RTL) | (1u << V::NAVIGATION_STATE_ACRO)
-					     | (1u << V::NAVIGATION_STATE_OFFBOARD) | (1u << V::NAVIGATION_STATE_STAB);
-		const uint32_t takeoff = setting("MORPH_MODE") == 2 ? 1u << V::NAVIGATION_STATE_AUTO_TAKEOFF : 0;
+					      | (1u << V::NAVIGATION_STATE_AUTO_MISSION) | (1u << V::NAVIGATION_STATE_AUTO_LOITER)
+					      | (1u << V::NAVIGATION_STATE_AUTO_RTL) | (1u << V::NAVIGATION_STATE_ACRO)
+					      | (1u << V::NAVIGATION_STATE_OFFBOARD) | (1u << V::NAVIGATION_STATE_STAB);
+		const uint32_t takeoff = setting("MORPH_MODE") == 2
+					 ? ((1u << V::NAVIGATION_STATE_AUTO_TAKEOFF)
+					    | (1u << V::NAVIGATION_STATE_ALTCTL)
+					    | (1u << V::NAVIGATION_STATE_POSITION_SLOW))
+					 : 0;
 		const auto blocked = static_cast<NavModes>(~(ground_modes | takeoff));
 		reporter.clearArmingBits(blocked);
 		reporter.clearCanRunBits(blocked);

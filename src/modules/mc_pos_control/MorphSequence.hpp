@@ -25,6 +25,7 @@ public:
 		bool feedback_valid, armed, landed, taking_off, landing, local_valid, attitude_ok;
 		float z;
 		uint8_t z_reset_counter;
+		bool takeoff_requested{true};
 	};
 
 	struct Config {
@@ -192,7 +193,10 @@ public:
 						 : math::max(in.left, in.right) <= cfg.lift;
 			permit_takeoff = calibrated && in.local_valid && in.attitude_ok && angle_ready;
 
-			if (permit_takeoff && !_takeoff_started && !_takeoff_confirmed) {
+			if (!in.takeoff_requested && in.landed) {
+				_takeoff_started = 0;
+
+			} else if (permit_takeoff && in.takeoff_requested && !_takeoff_started && !_takeoff_confirmed) {
 				_takeoff_started = in.now;
 			}
 

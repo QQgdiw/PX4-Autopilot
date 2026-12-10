@@ -4,6 +4,12 @@
 #include "ActuatorEffectivenessMultirotor.hpp"
 #include <uORB/topics/morph_arm_feedback.h>
 
+#ifdef CONFIG_MC_POS_CONTROL_MORPH
+#include <lib/morph/MorphArmState.hpp>
+#include <lib/morph/MorphMotorGate.hpp>
+#include <uORB/topics/vehicle_land_detected.h>
+#endif
+
 // Reference positions use the fully extended frame. CAD hinge-to-hub offsets
 // are in FRD. Update the configured reference arms by the measured motion.
 class ActuatorEffectivenessMorph final : public ActuatorEffectivenessMultirotor
@@ -11,6 +17,29 @@ class ActuatorEffectivenessMorph final : public ActuatorEffectivenessMultirotor
 public:
 	using ActuatorEffectivenessMultirotor::ActuatorEffectivenessMultirotor;
 	const char *name() const override { return "Articulated quadrotor"; }
+
+#ifdef CONFIG_MC_POS_CONTROL_MORPH
+	void updateSetpoint(const matrix::Vector<float, NUM_AXES> &control_sp, int matrix_index,
+			    ActuatorVector &actuator_sp, const ActuatorVector &actuator_min, const ActuatorVector &actuator_max) override
+	{
+		morph_arm_feedback_s feedback{};
+		morph_operation_s operation{};
+		vehicle_status_s status{};
+		vehicle_land_detected_s land{};
+		_feedback.copy(&feedback);
+		_operation.copy(&operation);
+		_status.copy(&status);
+		_land.copy(&land);
+		const bool enabled = _motor_gate.update(_param_morph_mode.get() == 2,
+							status.arming_state == vehicle_status_s::ARMING_STATE_ARMED,
+							!land.timestamp || land.landed,
+							morph::takeoffActive(operation, status.nav_state, status.failsafe),
+							morph::at(feedback, hrt_absolute_time(), 0.f));
+		// Use the allocator's motor-stop path (NaN -> disarmed output), not zero
+		// thrust, which output drivers map to armed idle. This also covers SITL.
+		_stopped_motors_mask_due_to_flight_phase = enabled ? 0 : 0xf;
+	}
+#endif
 
 	bool getEffectivenessMatrix(Configuration &config, EffectivenessUpdateReason reason) override
 	{
@@ -64,4 +93,14 @@ private:
 	uORB::Subscription _feedback{ORB_ID(morph_arm_feedback)};
 	uint64_t _last_sample{};
 	float _angle[2] {};
+
+#ifdef CONFIG_MC_POS_CONTROL_MORPH
+	morph::MotorGate _motor_gate;
+	uORB::Subscription _operation{ORB_ID(morph_operation)};
+	uORB::Subscription _status{ORB_ID(vehicle_status)};
+	uORB::Subscription _land{ORB_ID(vehicle_land_detected)};
+	DEFINE_PARAMETERS(
+		(ParamInt<px4::params::MORPH_MODE>) _param_morph_mode
+	)
+#endif
 };
