@@ -206,6 +206,7 @@ void Sp15Bus::receive(char ch, uint64_t now)
 		++_diag.positions;
 	}
 
+	_reply_received = true;
 	_pending = -1;
 }
 
@@ -231,15 +232,20 @@ bool Sp15Bus::poll(uint64_t now)
 		receive(data[i], now);
 	}
 
-	if (now - _last_query < 20000) {
+	// Use the next slot early only after a valid reply. A slow reply keeps the full 20 ms window.
+	const unsigned interval = _position_priority && _reply_received && _stop_side >= 2 ? 10000 : 20000;
+	if (now - _last_query < interval) {
 		return true;
 	}
 
+	_reply_received = false;
 	if (_stop_side < 2) {
 		char command[16];
-		const int n = snprintf(command, sizeof(command), "#%03dPDST!", _id[_stop_side++]);
+		const int n = snprintf(command, sizeof(command), "#%03dPDST!", _id[_stop_side]);
 		_last_query = now;
-		return send(command, n);
+		if (!send(command, n)) { return false; }
+		++_stop_side;
+		return true;
 	}
 
 	if (_move_mask) {

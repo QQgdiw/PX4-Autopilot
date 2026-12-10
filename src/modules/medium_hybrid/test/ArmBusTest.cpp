@@ -223,7 +223,7 @@ static void testIndependentCommandsAndPriority()
 	const unsigned sides[] {0, 1, 0, 0, 1, 0, 1, 1};
 	uint64_t now = 40000;
 	for (unsigned i = 0; i < 16; ++i) {
-		now += 20000;
+		now += i == 0 ? 20000 : 10000;
 		assert(bus.poll(now));
 		const bool mode = i % 8 == 3 || i % 8 == 7;
 		const unsigned id = sides[i % 8] + 1;

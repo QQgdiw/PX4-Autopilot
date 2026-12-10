@@ -3,6 +3,7 @@
 
 #include <mathlib/math/Limits.hpp>
 #include <cmath>
+#include <float.h>
 #include <cstdint>
 #include <uORB/topics/morph_arm_setpoint.h>
 
@@ -14,6 +15,9 @@ public:
 	void capture()
 	{
 		_have_command = false;
+		_phase = Output::PHASE_GROUND;
+		_near_since = 0;
+		resetRange();
 		resetTakeoff();
 		_climb_since = 0;
 		_opening_z = _opening_range = NAN;
@@ -26,6 +30,7 @@ public:
 		float z;
 		uint8_t z_reset_counter;
 		bool takeoff_requested{true};
+		bool manual_landing{}, pilot_descending{};
 	};
 
 	struct Config {
@@ -34,6 +39,7 @@ public:
 		float end_range{-1.f};
 		float manual_angle{NAN};
 		float takeoff_timeout{8.f}; // spool-up, thrust ramp and clearance confirmation budget (s)
+		uint16_t open_ms{}, fold_ms{}; // Zero selects incremental actuation.
 	};
 
 	bool permit_takeoff{false};
@@ -41,6 +47,8 @@ public:
 	static constexpr uint64_t RangeFallbackUs = 750000;
 	void resetRange()
 	{
+		_hover_since = 0;
+		_low_hover = false;
 		_range_count = 0;
 		_window_start = 0;
 		_anchor_stamp = 0;
@@ -50,6 +58,7 @@ public:
 
 	bool step(const Input &in, const Config &cfg, Output &out)
 	{
+		out.move_time_ms = 0;
 		permit_takeoff = false;
 
 		if (!in.armed || !in.taking_off || cfg.mode != 2) {
@@ -243,15 +252,21 @@ public:
 				_phase = Output::PHASE_PRELAND;
 				const bool ready = hold_until_near || (cfg.preland > 0.f && cfg.preland < morph::Folded &&
 								       std::fabs(in.left - cfg.preland) < 0.03f && std::fabs(in.right - cfg.preland) < 0.03f);
-				// Reserve 30% of the actuator speed for subsequent changes in descent rate.
-				const float lead_time = stroke / (0.7f * cfg.final_rate) + 0.12f;
-				const bool near = ready && (adaptive
-							    ? descending && std::isfinite(range) && distance_left <= speed * lead_time
-							    : in.local_valid && in.attitude_ok && in.vz >= 0.f && in.vz <= 0.5f &&
-							    in.range_sample && in.range_sample <= in.now && in.now - in.range_sample < 100000 &&
-							    in.range > 0.f && in.range <= cfg.height);
+				bool near;
+				if (adaptive && cfg.fold_ms) {
+					const bool low = in.local_valid && in.attitude_ok && range_fresh
+							 && std::isfinite(range) && range <= cfg.end_range;
+					near = timedFoldReady(in, low, range, descending);
 
-				if (!near) {
+				} else if (adaptive) {
+					const float lead_time = stroke / (0.7f * cfg.final_rate) + 0.12f;
+					near = descending && std::isfinite(range) && distance_left <= speed * lead_time;
+
+				} else {
+					near = in.local_valid && range_fresh && in.vz >= 0.f && in.vz <= 0.5f && in.range <= cfg.height;
+				}
+
+				if (!ready || !near) {
 					_near_since = 0;
 
 				} else if (!_near_since) {
@@ -268,7 +283,7 @@ public:
 			if (_phase == Output::PHASE_FINAL) {
 				rate = cfg.final_rate;
 
-				if (adaptive) {
+				if (adaptive && !cfg.fold_ms) {
 					// Match remaining angular travel to remaining descent time.
 					rate = descending && std::isfinite(range)
 					       ? math::min(rate, stroke * speed / math::max(0.005f, distance_left)) : 0.f;
@@ -281,6 +296,23 @@ public:
 
 		if (_phase != Output::PHASE_PRELAND) {
 			_near_since = 0;
+		}
+
+		// Timed serial servos interpolate locally. Keep the endpoint constant as feedback advances.
+		if (cfg.open_ms && cfg.fold_ms && std::isfinite(goal)
+		    && (_phase == Output::PHASE_OPENING || _phase == Output::PHASE_FLIGHT
+			|| _phase == Output::PHASE_PRELAND || _phase == Output::PHASE_FINAL || (_phase == Output::PHASE_GROUND && in.landing)
+			|| (_phase == Output::PHASE_HOLD && std::fabs(goal) <= FLT_EPSILON))) {
+			const bool opening_target = goal <= 0.f || _phase == Output::PHASE_OPENING;
+			out.move_time_ms = hold_landing_pose ? 100 : (opening_target ? cfg.open_ms : cfg.fold_ms);
+			for (unsigned side = 0; side < 2; ++side) {
+				_reference[side] = hold_landing_pose ? _landing_pose[side] : clamp(goal);
+				out.angle[side] = _reference[side];
+			}
+			out.timestamp = in.now;
+			out.rate_limit = hold_landing_pose ? 0.f : morph::Folded * 1000.f / out.move_time_ms;
+			out.phase = _phase;
+			return true;
 		}
 
 		// Allow 150 ms of rate-dependent tracking lag, capped at 0.12 rad even for a stalled servo.
@@ -303,6 +335,31 @@ public:
 	}
 
 private:
+	bool timedFoldReady(const Input &in, bool low, float range, bool descending)
+	{
+		if (!low) {
+			_hover_since = 0;
+			_low_hover = false;
+			return false;
+		}
+
+		// Use distinct range sample times so repeated callbacks cannot confirm hover.
+		if (in.manual_landing && !_low_hover) {
+			if (std::fabs(in.vz) > .05f || !std::isfinite(in.vz)) {
+				_hover_since = 0;
+
+			} else if (!_hover_since || std::fabs(range - _hover_range) > .02f) {
+				_hover_range = range;
+				_hover_since = in.range_sample;
+
+			} else if (in.range_sample >= _hover_since + 400000) {
+				_low_hover = true;
+			}
+		}
+
+		return descending && in.vz > .03f && (!_low_hover || (in.pilot_descending && range < _hover_range - .01f));
+	}
+
 	void updateIntegral(const Input &in)
 	{
 		if (!in.local_valid || !in.attitude_ok || !std::isfinite(in.vz)) {
@@ -392,6 +449,9 @@ private:
 		return in.vz + _speed_correction;
 	}
 
+	uint64_t _hover_since{};
+	float _hover_range{};
+	bool _low_hover{};
 	uint64_t _window_start{0};
 	uint64_t _speed_stamp{0};
 	float _window_range{0.f};

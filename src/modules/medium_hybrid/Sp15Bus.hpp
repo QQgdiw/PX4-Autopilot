@@ -42,6 +42,7 @@ private:
 	int _id[2] {};
 	unsigned _slot{};
 	bool _query_mode{};
+	bool _reply_received{};
 	int _pending{-1};
 	uint64_t _last_query{};
 	char _frame[12] {};

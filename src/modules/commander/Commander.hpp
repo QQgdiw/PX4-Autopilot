@@ -208,6 +208,7 @@ private:
 	bool _morph_ground_warning{false};
 	int _morph_sw_aux{0};
 	morph::Switch _morph_switch;
+	bool _terminal_morph_land{};
 	uORB::Subscription _arm_feedback_sub{ORB_ID(morph_arm_feedback)};
 	uORB::Subscription _arm_setpoint_sub{ORB_ID(morph_arm_setpoint)};
 	uORB::Publication<morph_operation_s> _operation_pub{ORB_ID(morph_operation)};

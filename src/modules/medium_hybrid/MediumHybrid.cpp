@@ -157,6 +157,9 @@ private:
 	bool _morph_rotor_owner{};
 	bool _armed_flight_latched{};
 	uint64_t _last_arm_update{};
+	uint64_t _feedback_stamp{};
+	uint64_t _feedback_publication{};
+	bool _timed_move{};
 	int _last_reference[2] {-1, -1};
 	uint64_t _drive_epoch{};
 	bool _enabled{};
@@ -176,7 +179,7 @@ bool MediumHybrid::start(const char *port)
 		return false;
 	}
 
-	ScheduleOnInterval(10_ms);
+	ScheduleOnInterval(5_ms);
 	return true;
 }
 
@@ -266,9 +269,15 @@ void MediumHybrid::Run()
 	}
 
 	if (now - _last_io >= 5_ms) {
-		_bus.prioritizePosition(_state.shape == Shape::Moving && _cal.boost_enabled == 1);
-		if (!_bus.poll(now) && _state.shape == Shape::Moving) {
-			_state.fail(medium::Fault::Write, now);
+		_bus.prioritizePosition(_morph_rotor_owner || (_state.shape == Shape::Moving && _cal.boost_enabled == 1));
+		if (!_bus.poll(now)) {
+			if (_state.shape == Shape::Moving) {
+				_state.fail(medium::Fault::Write, now);
+			} else if (_timed_move) {
+				_bus.stop();
+				_timed_move = false;
+				_last_reference[0] = _last_reference[1] = -1;
+			}
 		}
 
 		_last_io = now;
@@ -364,11 +373,16 @@ void MediumHybrid::updateMorph(uint64_t now, bool inhibited, bool armed_fresh)
 
 	feedback.valid_mask = valid ? 3 : 0;
 
-	if (now - _last_status >= 50_ms) {
+	if (feedback.timestamp_sample != _feedback_stamp || now - _feedback_publication >= 50_ms) {
 		_morph_feedback.publish(feedback);
+		_feedback_stamp = feedback.timestamp_sample;
+		_feedback_publication = now;
 	}
 
 	const bool healthy = morph::healthy(feedback, now);
+	if (_timed_move && healthy && bus.matches(_last_reference, 1)) {
+		_timed_move = false;
+	}
 	const bool takeoff = _operation.action == morph_operation_s::TAKEOFF;
 	const bool landing = _operation.action == morph_operation_s::LAND;
 	const bool recent_request = fresh(now, _operation.timestamp, 3_s);
@@ -396,19 +410,23 @@ void MediumHybrid::updateMorph(uint64_t now, bool inhibited, bool armed_fresh)
 				     || morph::landingActive(_operation, _vehicle.nav_state, false)
 				     || unfold_recover);
 
-	if (!_morph_rotor_owner || !active_mode || !healthy || inhibited || !armed_fresh
-	    || !fresh(now, _target.timestamp, 150_ms) || _target.timestamp < _operation.timestamp) {
-		_last_reference[0] = _last_reference[1] = -1;
-		return;
-	}
-
 	// Restrict SP-15D moves to the phases of the explicitly accepted operation.
 	using T = morph_arm_setpoint_s;
 	const bool allowed = takeoff ? (_target.phase == T::PHASE_OPENING || _target.phase == T::PHASE_FLIGHT)
 			     : (landing ? (_target.phase == T::PHASE_PRELAND || _target.phase == T::PHASE_FINAL || _target.phase == T::PHASE_GROUND)
 				: (unfold_recover && _target.phase == T::PHASE_HOLD));
 
-	if (!allowed || now - _last_arm_update < 100_ms) { return; }
+	if (!allowed || !_morph_rotor_owner || !active_mode || !healthy || inhibited || !armed_fresh
+	    || !fresh(now, _target.timestamp, 150_ms) || _target.timestamp < _operation.timestamp) {
+		if (_timed_move) {
+			_bus.stop();
+			_timed_move = false;
+		}
+		_last_reference[0] = _last_reference[1] = -1;
+		return;
+	}
+
+	if (!_target.move_time_ms && now - _last_arm_update < 100_ms) { return; }
 
 	int pulse[2];
 
@@ -420,7 +438,8 @@ void MediumHybrid::updateMorph(uint64_t now, bool inhibited, bool armed_fresh)
 		pulse[i] = _cal.air[i] + lroundf(angle / morph::Folded * (_cal.ground[i] - _cal.air[i]));
 	}
 
-	if ((pulse[0] != _last_reference[0] || pulse[1] != _last_reference[1]) && _bus.move(pulse, 100)) {
+	if ((pulse[0] != _last_reference[0] || pulse[1] != _last_reference[1]) && _bus.move(pulse, _target.move_time_ms ? _target.move_time_ms : 100)) {
+		_timed_move = _target.move_time_ms != 0;
 		_last_reference[0] = pulse[0];
 		_last_reference[1] = pulse[1];
 		_last_arm_update = now;

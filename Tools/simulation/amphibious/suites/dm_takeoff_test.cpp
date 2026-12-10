@@ -191,6 +191,7 @@ static void sequenceTest()
 {
 	static_assert(morph::Folded > .7853f && morph::Folded < .7855f, "Test the medium geometry");
 	MorphSequence::Config cfg{2, 0.f, morph::Folded, 0.f, -1.f, .50f, .74f, .30f};
+	cfg.open_ms = cfg.fold_ms = 1500;
 	cfg.takeoff_timeout = 5.f;
 
 	for (int scenario = 0; scenario < 5; ++scenario) {
@@ -277,6 +278,7 @@ static void sequenceTest()
 static void groundRangeBlindZoneTest()
 {
 	MorphSequence::Config cfg{2, 0.f, morph::Folded, 0.f, -1.f, .50f, .74f, .30f};
+	cfg.open_ms = cfg.fold_ms = 1500;
 	cfg.takeoff_timeout = 5.f;
 	MorphSequence seq;
 	MorphSequence::Output out{};
@@ -314,7 +316,7 @@ static void groundRangeBlindZoneTest()
 		if (i < 8) { assert(out.phase == MorphSequence::Output::PHASE_OPENING); }
 	}
 
-	assert(out.phase == MorphSequence::Output::PHASE_FLIGHT && out.angle[0] < morph::Folded);
+	assert(out.phase == MorphSequence::Output::PHASE_FLIGHT && std::fabs(out.angle[0]) < 1e-6f && out.move_time_ms == cfg.open_ms);
 
 	// Missing, frozen, or stale ranging must abort within the original takeoff deadline.
 	for (int scenario = 0; scenario < 3; ++scenario) {

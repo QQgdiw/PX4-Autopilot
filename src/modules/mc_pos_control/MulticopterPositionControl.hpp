@@ -133,6 +133,8 @@ private:
 	struct MorphParams : public ModuleParams {
 		using ModuleParams::ModuleParams;
 		DEFINE_PARAMETERS(
+			(ParamInt<px4::params::MORPH_OPEN_MS>) _morph_open_ms,
+			(ParamInt<px4::params::MORPH_FOLD_MS>) _morph_fold_ms,
 			(ParamFloat<px4::params::MORPH_THR>) _morph_thr,
 			(ParamFloat<px4::params::MORPH_FRATE>) _morph_frate,
 			(ParamFloat<px4::params::MORPH_RATE>) _morph_rate,
@@ -152,7 +154,12 @@ private:
 	float _manual_angle{NAN};
 	bool _aux_active{false};
 	int _last_aux{0};
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	uORB::SubscriptionCallbackWorkItem _arm_feedback_sub{this, ORB_ID(morph_arm_feedback)};
+	hrt_abstime _last_morph_update{};
+#else
 	uORB::Subscription _arm_feedback_sub{ORB_ID(morph_arm_feedback)};
+#endif
 	uORB::SubscriptionMultiArray<distance_sensor_s> _range_sub{ORB_ID::distance_sensor};
 	uint32_t _range_device_id{0};
 	int _range_instance{-1};

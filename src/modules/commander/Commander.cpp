@@ -1007,6 +1007,7 @@ void Commander::selectMorph(uint8_t action, float angle)
 	_morph_operation.timestamp = hrt_absolute_time();
 	_morph_operation.action = action;
 	_morph_operation.angle = angle;
+	_terminal_morph_land = false;
 	_morph_operation.takeoff_hold = false;
 	_morph_entered = false;
 	_morph_was_armed = isArmed();
@@ -1115,7 +1116,14 @@ void Commander::updateMorphOperation()
 	const bool takeoff = _morph_operation.action == morph_operation_s::TAKEOFF;
 	const bool manual_mode = morph::manualFlightMode(_vehicle_status.nav_state);
 
-	if (!takeoff && manual_mode && isArmed() && !_vehicle_land_detected.landed
+	morph_arm_setpoint_s setpoint{};
+	_arm_setpoint_sub.copy(&setpoint);
+	if (!takeoff && setpoint.move_time_ms && setpoint.phase == morph_arm_setpoint_s::PHASE_FINAL
+	    && setpoint.timestamp >= _morph_operation.timestamp && setpoint.timestamp <= now && now - setpoint.timestamp < 150_ms) {
+		_terminal_morph_land = true;
+	}
+
+	if (!takeoff && !_terminal_morph_land && manual_mode && isArmed() && !_vehicle_land_detected.landed
 	    && _manual_control_setpoint.valid && PX4_ISFINITE(_manual_control_setpoint.throttle)
 	    && _manual_control_setpoint.throttle > 0.25f) {
 		selectMorph(morph_operation_s::MANUAL, 0.f);
@@ -1126,9 +1134,7 @@ void Commander::updateMorphOperation()
 	const bool matching = takeoff ? morph::takeoffActive(_morph_operation, _vehicle_status.nav_state, _vehicle_status.failsafe)
 			      : morph::landingActive(_morph_operation, _vehicle_status.nav_state, _vehicle_status.failsafe);
 	morph_arm_feedback_s feedback{};
-	morph_arm_setpoint_s setpoint{};
 	_arm_feedback_sub.copy(&feedback);
-	_arm_setpoint_sub.copy(&setpoint);
 
 	if (takeoff && matching && !_vehicle_status.failsafe && isArmed()
 	    && setpoint.phase == morph_arm_setpoint_s::PHASE_ABORT

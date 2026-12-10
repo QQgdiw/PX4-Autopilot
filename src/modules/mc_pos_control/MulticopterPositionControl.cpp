@@ -66,6 +66,12 @@ bool MulticopterPositionControl::init()
 		return false;
 	}
 
+#if defined(CONFIG_MC_POS_CONTROL_MORPH) && defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	if (!_arm_feedback_sub.registerCallback()) {
+		_local_pos_sub.unregisterCallback();
+		return false;
+	}
+#endif
 	_time_stamp_last_loop = hrt_absolute_time();
 	ScheduleNow();
 
@@ -376,6 +382,10 @@ PositionControlStates MulticopterPositionControl::set_vehicle_states(const vehic
 void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos, float dt)
 {
 	const hrt_abstime now = hrt_absolute_time();
+	#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	dt = _last_morph_update ? math::constrain((now - _last_morph_update) * 1.e-6f, 0.f, .04f) : dt;
+	_last_morph_update = now;
+#endif
 	const int mode = _arm_params._morph_mode.get();
 	_gate_morph_takeoff = false;
 	_morph_final = false;
@@ -383,6 +393,10 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	_morph_limit_down = false;
 	MorphSequence::Config cfg{mode, _arm_params._morph_bench.get(), _arm_params._morph_lift.get(), _arm_params._morph_pre.get(), _arm_params._morph_hf.get(),
 				  _arm_params._morph_rate.get(), _arm_params._morph_frate.get(), _arm_params._morph_end_rng.get()};
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	cfg.open_ms = math::constrain<int32_t>(_arm_params._morph_open_ms.get(), 100, 9000);
+	cfg.fold_ms = math::constrain<int32_t>(_arm_params._morph_fold_ms.get(), 100, 9000);
+#endif
 	// Include configured motor spool-up and ramp time, plus three seconds to establish clearance.
 	cfg.takeoff_timeout = math::max(5.f, _param_com_spoolup_time.get() + _param_mpc_tko_ramp_t.get() + 3.f);
 	MorphSequence::Input in{};
@@ -453,6 +467,15 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	in.taking_off = morph_takeoff;
 	in.landing = morph_land;
 	in.takeoff_requested = !manual_mode || _vehicle_constraints.want_takeoff;
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	if (morph_land && manual_mode) {
+		manual_control_setpoint_s rc{};
+		_arm_manual_sub.copy(&rc);
+		in.manual_landing = true;
+		in.pilot_descending = rc.valid && rc.timestamp_sample && rc.timestamp_sample <= now
+				      && now - rc.timestamp_sample < 300_ms && rc.throttle < -0.1f;
+	}
+#endif
 
 	if (mode == 2 && !morph_takeoff && !morph_land) {
 		cfg.mode = MorphSequence::Manual;
@@ -511,6 +534,9 @@ void MulticopterPositionControl::Run()
 {
 	if (should_exit()) {
 		_local_pos_sub.unregisterCallback();
+#if defined(CONFIG_MC_POS_CONTROL_MORPH) && defined(CONFIG_MODULES_MEDIUM_HYBRID)
+		_arm_feedback_sub.unregisterCallback();
+#endif
 		exit_and_cleanup(desc);
 		return;
 	}
@@ -675,6 +701,13 @@ void MulticopterPositionControl::Run()
 					   _param_mpc_z_vel_max_dn.get();
 #ifdef CONFIG_MC_POS_CONTROL_MORPH
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+			if (_morph_final && _morph_limit_down) {
+				// Manual terminal landing allows braking to hover. Switch cancellation restores climb.
+				max_speed_up = 0.f;
+			}
+#endif
+
 			if (_morph_limit_up) {
 				max_speed_up = math::min(max_speed_up, _param_mpc_tko_speed.get());
 			}
@@ -795,6 +828,13 @@ void MulticopterPositionControl::Run()
 			_takeoff_status_pub.update();
 		}
 	}
+#if defined(CONFIG_MC_POS_CONTROL_MORPH) && defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	// Service a new arm sample between estimator updates without rerunning the flight PID.
+	else if (_arm_params._morph_mode.get() && _arm_feedback_sub.updated() && _local_pos_sub.copy(&vehicle_local_position)
+		 && hrt_elapsed_time(&vehicle_local_position.timestamp) < 50_ms) {
+		updateMorph(vehicle_local_position, 0.f);
+	}
+#endif
 
 	perf_end(_cycle_perf);
 }

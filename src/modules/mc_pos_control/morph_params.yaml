@@ -51,6 +51,22 @@ parameters:
       default: -1.0
       min: -1.0
       max: 2.0
+    MORPH_OPEN_MS:
+      description:
+        short: Medium aircraft in-flight arm opening duration.
+      type: int32
+      unit: ms
+      default: 1500
+      min: 100
+      max: 9000
+    MORPH_FOLD_MS:
+      description:
+        short: Medium aircraft in-flight arm folding duration.
+      type: int32
+      unit: ms
+      default: 1500
+      min: 100
+      max: 9000
     MORPH_RATE:
       description:
         short: Reference slew rate in radians per second.
@@ -74,9 +90,10 @@ parameters:
       max: 1.0
     MORPH_END_RNG:
       description:
-        short: Downward sensor range at planned fold completion.
+        short: Optical height for landing fold.
         long: |-
-          A positive value schedules the fold from measured descent speed, remaining
+          On the DM-FC01 medium a positive value is the height to START folding.
+          On incremental actuators a positive value schedules the fold from measured descent speed, remaining
           joint travel and range to this endpoint. This supersedes MORPH_HF.
           Use the folded sensor clearance plus the desired wheel clearance.
           A negative value retains the fixed-rate sequence.
