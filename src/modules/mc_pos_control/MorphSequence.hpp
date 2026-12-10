@@ -253,10 +253,13 @@ public:
 				const bool ready = hold_until_near || (cfg.preland > 0.f && cfg.preland < morph::Folded &&
 								       std::fabs(in.left - cfg.preland) < 0.03f && std::fabs(in.right - cfg.preland) < 0.03f);
 				bool near;
+				bool at_trigger_height = true;
 				if (adaptive && cfg.fold_ms) {
-					const bool low = in.local_valid && in.attitude_ok && range_fresh
-							 && std::isfinite(range) && range <= cfg.end_range;
-					near = timedFoldReady(in, low, range, descending);
+					const bool usable = in.local_valid && in.attitude_ok && range_fresh && std::isfinite(range);
+					at_trigger_height = usable && in.range <= cfg.end_range && range <= cfg.end_range;
+					// Qualify ongoing descent on approach. At 0.20 m/s, waiting another
+					// 120 ms after crossing would consume 2.4 cm of the landing clearance.
+					near = timedFoldReady(in, at_trigger_height, range, usable && descending);
 
 				} else if (adaptive) {
 					const float lead_time = stroke / (0.7f * cfg.final_rate) + 0.12f;
@@ -272,7 +275,7 @@ public:
 				} else if (!_near_since) {
 					_near_since = in.range_sample;
 
-				} else if (in.range_sample >= _near_since + 120000) {
+				} else if (at_trigger_height && in.range_sample >= _near_since + 120000) {
 					_phase = Output::PHASE_FINAL;
 				}
 			}
@@ -340,11 +343,10 @@ private:
 		if (!low) {
 			_hover_since = 0;
 			_low_hover = false;
-			return false;
 		}
 
 		// Use distinct range sample times so repeated callbacks cannot confirm hover.
-		if (in.manual_landing && !_low_hover) {
+		if (low && in.manual_landing && !_low_hover) {
 			if (std::fabs(in.vz) > .05f || !std::isfinite(in.vz)) {
 				_hover_since = 0;
 

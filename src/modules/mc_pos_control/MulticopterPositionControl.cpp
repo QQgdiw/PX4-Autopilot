@@ -382,7 +382,8 @@ PositionControlStates MulticopterPositionControl::set_vehicle_states(const vehic
 void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos, float dt)
 {
 	const hrt_abstime now = hrt_absolute_time();
-	#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	_medium_morph_landing = false;
 	dt = _last_morph_update ? math::constrain((now - _last_morph_update) * 1.e-6f, 0.f, .04f) : dt;
 	_last_morph_update = now;
 #endif
@@ -519,6 +520,9 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 		_arm_target_pub.publish(target);
 	}
 
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	_medium_morph_landing = mode == 2 && morph_land && in.armed && !in.landed;
+#endif
 	_morph_final = mode == 2 && morph_land && in.armed && !in.landed && _morph_sequence.finalFold();
 	_morph_limit_up = mode == 2 && manual_mode && morph_takeoff && in.armed;
 	_morph_limit_down = mode == 2 && manual_mode && morph_land && in.armed && !in.landed;
@@ -702,6 +706,11 @@ void MulticopterPositionControl::Run()
 #ifdef CONFIG_MC_POS_CONTROL_MORPH
 
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+			// Slow the approach before crossing the optical trigger, including automatic LAND.
+			if (_medium_morph_landing) {
+				speed_down = math::min(speed_down, _arm_params._morph_land_v.get());
+			}
+
 			if (_morph_final && _morph_limit_down) {
 				// Manual terminal landing allows braking to hover. Switch cancellation restores climb.
 				max_speed_up = 0.f;

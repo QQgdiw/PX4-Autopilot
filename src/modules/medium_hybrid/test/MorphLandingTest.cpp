@@ -10,10 +10,10 @@ static void timedEndpoints()
 {
 	using O = MorphSequence::Output;
 	MorphSequence sequence;
-	MorphSequence::Config cfg{2, 0.f, morph::Folded, 0.f, -1.f, .5f, .74f, .30f};
+	MorphSequence::Config cfg{2, 0.f, morph::Folded, 0.f, -1.f, .5f, .74f, .40f};
 	cfg.open_ms = 1400;
 	cfg.fold_ms = 1600;
-	MorphSequence::Input in{1000000, 0, 0, 0.f, 0.f, .35f, 0.f, .01f, true, true, false, false, true, true, true, -.35f, 0};
+	MorphSequence::Input in{1000000, 0, 0, 0.f, 0.f, .45f, 0.f, .01f, true, true, false, false, true, true, true, -.45f, 0};
 	in.manual_landing = true;
 	O out{};
 	auto tick = [&]() {
@@ -31,7 +31,7 @@ static void timedEndpoints()
 	}
 
 	// Enter the low range and stabilize before committing the descent.
-	in.range = .29f;
+	in.range = .39f;
 	in.vz = 0.f;
 	in.pilot_descending = false;
 	for (int i = 0; i < 75; ++i) { assert(tick() && out.phase == O::PHASE_PRELAND); }
@@ -61,9 +61,40 @@ static void timedEndpoints()
 	assert(std::fabs(out.angle[0]) < .0001f && std::fabs(out.angle[1]) < .0001f);
 }
 
+// A confirmed approach must cross the height limit before commanding the timed stroke.
+static void timedDescent(bool manual)
+{
+	MorphSequence seq;
+	MorphSequence::Config cfg{2, 0.f, morph::Folded, 0.f, -1.f, .5f, .74f, .40f};
+	cfg.open_ms = cfg.fold_ms = 1500;
+	MorphSequence::Input in{1000000, 0, 0, 0.f, 0.f, .60f, .20f, .01f, true, true, false, false, true, true, true, -.60f, 0};
+	in.manual_landing = in.pilot_descending = manual;
+	MorphSequence::Output out{};
+	for (int i = 0; i < 140; ++i) {
+		in.now += 10000;
+		in.sample = in.range_sample = in.now;
+		const float height = .60f - i * in.vz * in.dt;
+		in.range = (i == 50) ? .35f : height; // one spurious short return above the trigger
+		in.z = -height;
+		assert(seq.step(in, cfg, out));
+		if (out.phase == MorphSequence::Output::PHASE_FINAL) {
+			assert(height <= cfg.end_range && height > cfg.end_range - .005f);
+			assert(out.move_time_ms == 1500);
+			const float end_height = height - in.vz * out.move_time_ms * .001f;
+			assert(std::fabs(end_height - .10f) < .005f);
+			std::printf("PASS: %s timed fold commanded at %.3f m, nominal finish %.3f m\n",
+				    manual ? "manual" : "auto", double(height), double(end_height));
+			return;
+		}
+	}
+	assert(false && "did not trigger timed fold");
+}
+
 int main()
 {
 	timedEndpoints();
+	timedDescent(false);
+	timedDescent(true);
 	static_assert(morph::Folded > 0.7853f && morph::Folded < 0.7855f, "Build using the medium board configuration");
 	MorphSequence sequence;
 	MorphSequence::Output output{};

@@ -57,4 +57,4 @@ param set-default SENS_SDAM_CFG 103
 param set-default MORPH_MODE 0
 param set-default MORPH_LIFT 0.78539816
 param set-default MORPH_BENCH 0.78539816
-param set-default MORPH_END_RNG 0.30
+param set-default MORPH_END_RNG 0.40

@@ -135,6 +135,7 @@ private:
 		DEFINE_PARAMETERS(
 			(ParamInt<px4::params::MORPH_OPEN_MS>) _morph_open_ms,
 			(ParamInt<px4::params::MORPH_FOLD_MS>) _morph_fold_ms,
+			(ParamFloat<px4::params::MORPH_LAND_V>) _morph_land_v,
 			(ParamFloat<px4::params::MORPH_THR>) _morph_thr,
 			(ParamFloat<px4::params::MORPH_FRATE>) _morph_frate,
 			(ParamFloat<px4::params::MORPH_RATE>) _morph_rate,
@@ -168,6 +169,9 @@ private:
 	uORB::Publication<morph_arm_setpoint_s> _arm_target_pub{ORB_ID(morph_arm_setpoint)};
 	bool _gate_morph_takeoff{false};
 	bool _morph_final{false};
+#if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+	bool _medium_morph_landing{false};
+#endif
 	bool _morph_limit_up{false};
 	bool _morph_limit_down{false};
 #endif

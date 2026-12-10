@@ -59,6 +59,16 @@ parameters:
       default: 1500
       min: 100
       max: 9000
+    MORPH_LAND_V:
+      description:
+        short: Maximum descent speed during medium aircraft morph landing.
+        long: Applies from acceptance of manual or automatic morph landing through touchdown.
+      type: float
+      unit: m/s
+      min: 0.05
+      max: 1.0
+      decimal: 2
+      default: 0.20
     MORPH_FOLD_MS:
       description:
         short: Medium aircraft in-flight arm folding duration.
