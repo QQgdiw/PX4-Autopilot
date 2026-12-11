@@ -96,6 +96,12 @@ inline bool at(const morph_arm_feedback_s &f, uint64_t now, float goal, float to
 	return healthy(f, now) && std::fabs(f.angle[0] - goal) <= tolerance && std::fabs(f.angle[1] - goal) <= tolerance;
 }
 
+inline bool manualLandingFoldComplete(const morph_arm_feedback_s &feedback, uint64_t now,
+				      uint8_t nav_state, bool final_fold)
+{
+	return manualFlightMode(nav_state) && final_fold && at(feedback, now, Folded);
+}
+
 inline bool takeoffComplete(const morph_arm_feedback_s &feedback, const morph_arm_setpoint_s &setpoint,
 			    const morph_operation_s &operation, uint64_t now, bool landed)
 {

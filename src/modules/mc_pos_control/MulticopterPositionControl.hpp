@@ -156,12 +156,12 @@ private:
 	bool _aux_active{false};
 	int _last_aux{0};
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
-	uORB::SubscriptionCallbackWorkItem _arm_feedback_sub{this, ORB_ID(morph_arm_feedback)};
+	uORB::SubscriptionCallbackWorkItem _arm_feedback_sub {this, ORB_ID(morph_arm_feedback)};
 	hrt_abstime _last_morph_update{};
 #else
-	uORB::Subscription _arm_feedback_sub{ORB_ID(morph_arm_feedback)};
+	uORB::Subscription _arm_feedback_sub {ORB_ID(morph_arm_feedback)};
 #endif
-	uORB::SubscriptionMultiArray<distance_sensor_s> _range_sub{ORB_ID::distance_sensor};
+	uORB::SubscriptionMultiArray<distance_sensor_s> _range_sub {ORB_ID::distance_sensor};
 	uint32_t _range_device_id{0};
 	int _range_instance{-1};
 	uORB::Subscription _morph_status_sub{ORB_ID(vehicle_status)};
@@ -169,10 +169,11 @@ private:
 	uORB::Publication<morph_arm_setpoint_s> _arm_target_pub{ORB_ID(morph_arm_setpoint)};
 	bool _gate_morph_takeoff{false};
 	bool _morph_final{false};
+	bool _manual_morph_landing_folded{false};
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
-	bool _medium_morph_landing{false};
+	bool _medium_morph_landing {false};
 #endif
-	bool _morph_limit_up{false};
+	bool _morph_limit_up {false};
 	bool _morph_limit_down{false};
 #endif
 

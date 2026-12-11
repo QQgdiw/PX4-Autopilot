@@ -62,7 +62,10 @@ parameters:
     MORPH_LAND_V:
       description:
         short: Maximum descent speed during medium aircraft morph landing.
-        long: Applies from acceptance of manual or automatic morph landing through touchdown.
+        long: |-
+          Limits manual morph landing during approach and folding. Once both arms
+          are confirmed folded, normal pilot descent limits apply.
+          Automatic morph landing remains limited through touchdown.
       type: float
       unit: m/s
       min: 0.05

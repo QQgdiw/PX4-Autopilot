@@ -67,10 +67,12 @@ bool MulticopterPositionControl::init()
 	}
 
 #if defined(CONFIG_MC_POS_CONTROL_MORPH) && defined(CONFIG_MODULES_MEDIUM_HYBRID)
+
 	if (!_arm_feedback_sub.registerCallback()) {
 		_local_pos_sub.unregisterCallback();
 		return false;
 	}
+
 #endif
 	_time_stamp_last_loop = hrt_absolute_time();
 	ScheduleNow();
@@ -390,6 +392,7 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	const int mode = _arm_params._morph_mode.get();
 	_gate_morph_takeoff = false;
 	_morph_final = false;
+	_manual_morph_landing_folded = false;
 	_morph_limit_up = false;
 	_morph_limit_down = false;
 	MorphSequence::Config cfg{mode, _arm_params._morph_bench.get(), _arm_params._morph_lift.get(), _arm_params._morph_pre.get(), _arm_params._morph_hf.get(),
@@ -450,7 +453,7 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	      _vehicle_control_mode.flag_armed, _vehicle_land_detected.landed,
 	      status.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_TAKEOFF,
 	      status.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_LAND,
-	      pos.z_valid && pos.v_z_valid && (pos.xy_valid || status.nav_state == vehicle_status_s::NAVIGATION_STATE_ALTCTL),
+	      pos.z_valid &&pos.v_z_valid &&(pos.xy_valid || status.nav_state == vehicle_status_s::NAVIGATION_STATE_ALTCTL),
 	      attitude.timestamp &&hrt_elapsed_time(&attitude.timestamp) < 150_ms &&
 	      morph::attitudeOk(tilt_cos),
 	      pos.z, pos.z_reset_counter
@@ -469,6 +472,7 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	in.landing = morph_land;
 	in.takeoff_requested = !manual_mode || _vehicle_constraints.want_takeoff;
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+
 	if (morph_land && manual_mode) {
 		manual_control_setpoint_s rc{};
 		_arm_manual_sub.copy(&rc);
@@ -476,6 +480,7 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 		in.pilot_descending = rc.valid && rc.timestamp_sample && rc.timestamp_sample <= now
 				      && now - rc.timestamp_sample < 300_ms && rc.throttle < -0.1f;
 	}
+
 #endif
 
 	if (mode == 2 && !morph_takeoff && !morph_land) {
@@ -524,6 +529,7 @@ void MulticopterPositionControl::updateMorph(const vehicle_local_position_s &pos
 	_medium_morph_landing = mode == 2 && morph_land && in.armed && !in.landed;
 #endif
 	_morph_final = mode == 2 && morph_land && in.armed && !in.landed && _morph_sequence.finalFold();
+	_manual_morph_landing_folded = morph::manualLandingFoldComplete(feedback, now, status.nav_state, _morph_final);
 	_morph_limit_up = mode == 2 && manual_mode && morph_takeoff && in.armed;
 	_morph_limit_down = mode == 2 && manual_mode && morph_land && in.armed && !in.landed;
 	// Touchdown while a manual landing is still folding must not accept a new
@@ -706,8 +712,9 @@ void MulticopterPositionControl::Run()
 #ifdef CONFIG_MC_POS_CONTROL_MORPH
 
 #if defined(CONFIG_MODULES_MEDIUM_HYBRID)
+
 			// Slow the approach before crossing the optical trigger, including automatic LAND.
-			if (_medium_morph_landing) {
+			if (_medium_morph_landing && !_manual_morph_landing_folded) {
 				speed_down = math::min(speed_down, _arm_params._morph_land_v.get());
 			}
 
@@ -715,13 +722,16 @@ void MulticopterPositionControl::Run()
 				// Manual terminal landing allows braking to hover. Switch cancellation restores climb.
 				max_speed_up = 0.f;
 			}
+
 #endif
 
 			if (_morph_limit_up) {
 				max_speed_up = math::min(max_speed_up, _param_mpc_tko_speed.get());
 			}
 
-			if (_morph_limit_down) {
+			// After both arms reach the landing pose, restore the pilot's normal descent limits.
+			// Keep the terminal climb gate above until the pilot cancels LAND or requests a go-around.
+			if (_morph_limit_down && !_manual_morph_landing_folded) {
 				speed_down = math::min(speed_down, _param_mpc_land_speed.get());
 			}
 
@@ -837,12 +847,14 @@ void MulticopterPositionControl::Run()
 			_takeoff_status_pub.update();
 		}
 	}
+
 #if defined(CONFIG_MC_POS_CONTROL_MORPH) && defined(CONFIG_MODULES_MEDIUM_HYBRID)
 	// Service a new arm sample between estimator updates without rerunning the flight PID.
 	else if (_arm_params._morph_mode.get() && _arm_feedback_sub.updated() && _local_pos_sub.copy(&vehicle_local_position)
 		 && hrt_elapsed_time(&vehicle_local_position.timestamp) < 50_ms) {
 		updateMorph(vehicle_local_position, 0.f);
 	}
+
 #endif
 
 	perf_end(_cycle_perf);

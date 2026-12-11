@@ -5,6 +5,49 @@
 #include <modules/mc_pos_control/MorphSequence.hpp>
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
+
+static void manualLandingFoldCompletion()
+{
+	const uint64_t now = 1000000;
+	morph_arm_feedback_s feedback{};
+	feedback.timestamp_sample = now;
+	feedback.valid_mask = 3;
+	feedback.angle[0] = feedback.angle[1] = morph::Folded;
+
+	for (const uint8_t mode : {
+		     vehicle_status_s::NAVIGATION_STATE_POSCTL,
+		     vehicle_status_s::NAVIGATION_STATE_ALTCTL, vehicle_status_s::NAVIGATION_STATE_POSITION_SLOW
+	     }) {
+		assert(!morph::manualLandingFoldComplete(feedback, now, mode, false));
+		assert(morph::manualLandingFoldComplete(feedback, now, mode, true));
+
+		// The target or one finished arm is insufficient: both measured arms must arrive.
+		feedback.angle[0] = morph::Folded - .04f;
+		assert(!morph::manualLandingFoldComplete(feedback, now, mode, true));
+		feedback.angle[0] = morph::Folded;
+		feedback.angle[1] = morph::Folded - .04f;
+		assert(!morph::manualLandingFoldComplete(feedback, now, mode, true));
+		feedback.angle[1] = morph::Folded - .02f;
+		assert(morph::manualLandingFoldComplete(feedback, now, mode, true));
+		feedback.angle[1] = morph::Folded;
+	}
+
+	// Auto landing retains its speed limit even after folding has finished.
+	assert(!morph::manualLandingFoldComplete(feedback, now, vehicle_status_s::NAVIGATION_STATE_AUTO_LAND, true));
+	assert(!morph::manualLandingFoldComplete(feedback, now, vehicle_status_s::NAVIGATION_STATE_STAB, true));
+	feedback.valid_mask = 1;
+	assert(!morph::manualLandingFoldComplete(feedback, now, vehicle_status_s::NAVIGATION_STATE_POSCTL, true));
+	feedback.valid_mask = 3;
+	feedback.timestamp_sample = now - 150000;
+	assert(!morph::manualLandingFoldComplete(feedback, now, vehicle_status_s::NAVIGATION_STATE_POSCTL, true));
+	feedback.timestamp_sample = now + 1;
+	assert(!morph::manualLandingFoldComplete(feedback, now, vehicle_status_s::NAVIGATION_STATE_POSCTL, true));
+	feedback.timestamp_sample = now;
+	feedback.angle[1] = NAN;
+	assert(!morph::manualLandingFoldComplete(feedback, now, vehicle_status_s::NAVIGATION_STATE_POSCTL, true));
+	std::printf("PASS: manual descent release requires final fold and fresh bilateral feedback; auto unchanged\n");
+}
 
 static void timedEndpoints()
 {
@@ -25,6 +68,7 @@ static void timedEndpoints()
 
 	in.pilot_descending = true;
 	in.vz = .1f;
+
 	for (int i = 0; i < 49; ++i) {
 		in.range -= .001f;
 		assert(tick() && out.phase == O::PHASE_PRELAND);
@@ -34,14 +78,20 @@ static void timedEndpoints()
 	in.range = .39f;
 	in.vz = 0.f;
 	in.pilot_descending = false;
+
 	for (int i = 0; i < 75; ++i) { assert(tick() && out.phase == O::PHASE_PRELAND); }
+
 	in.vz = .07f;
+
 	for (int i = 0; i < 35; ++i) {
 		in.range -= .0007f;
 		assert(tick() && out.phase == O::PHASE_PRELAND);
 	}
+
 	in.pilot_descending = true;
+
 	for (int i = 0; i < 30; ++i) { in.range -= .0007f; assert(tick()); }
+
 	assert(out.phase == O::PHASE_FINAL && out.move_time_ms == cfg.fold_ms);
 	assert(std::fabs(out.angle[0] - morph::Folded) < .0001f);
 	in.vz = 0.f;
@@ -70,6 +120,7 @@ static void timedDescent(bool manual)
 	MorphSequence::Input in{1000000, 0, 0, 0.f, 0.f, .60f, .20f, .01f, true, true, false, false, true, true, true, -.60f, 0};
 	in.manual_landing = in.pilot_descending = manual;
 	MorphSequence::Output out{};
+
 	for (int i = 0; i < 140; ++i) {
 		in.now += 10000;
 		in.sample = in.range_sample = in.now;
@@ -77,6 +128,7 @@ static void timedDescent(bool manual)
 		in.range = (i == 50) ? .35f : height; // one spurious short return above the trigger
 		in.z = -height;
 		assert(seq.step(in, cfg, out));
+
 		if (out.phase == MorphSequence::Output::PHASE_FINAL) {
 			assert(height <= cfg.end_range && height > cfg.end_range - .005f);
 			assert(out.move_time_ms == 1500);
@@ -87,11 +139,13 @@ static void timedDescent(bool manual)
 			return;
 		}
 	}
+
 	assert(false && "did not trigger timed fold");
 }
 
 int main()
 {
+	manualLandingFoldCompletion();
 	timedEndpoints();
 	timedDescent(false);
 	timedDescent(true);

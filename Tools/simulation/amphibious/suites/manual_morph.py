@@ -20,7 +20,7 @@ class ManualMorphSuite(Suite):
     default_config = "manual_morph"
 
     def run(self, ctx: SuiteContext) -> list[CaseResult]:
-        selected = ctx.cases or ["native", "rc", "joystick", "auto", "switch_guard"]
+        selected = ctx.cases or ["native", "rc", "joystick", "auto", "switch_guard", "landing_speed"]
         results = []
         for case in selected:
             start = time.monotonic()
@@ -28,7 +28,7 @@ class ManualMorphSuite(Suite):
             try:
                 if case == "native":
                     self.native(ctx)
-                elif case in ("rc", "joystick", "auto", "switch_guard"):
+                elif case in ("rc", "joystick", "auto", "switch_guard", "landing_speed"):
                     self.flight(ctx, case)
                 else:
                     raise ValueError(f"Unknown manual_morph case: {case}")
@@ -80,6 +80,12 @@ class ManualMorphSuite(Suite):
             params["COM_RC_IN_MODE"] = 1
         if case == "switch_guard":
             params["MORPH_RATE"] = 0.2  # Leave enough unfolding time to exercise a deliberate OFF/ON.
+        if case == "landing_speed":
+            # The generic SITL airframe uses MPC_LAND_SPEED for the morph cap.
+            # Finish folding above the normal near-ground slowdown to distinguish
+            # the extra morph limit from the FlightTask's ordinary pilot limits.
+            params.update(MPC_LAND_SPEED=0.2, MPC_Z_VEL_MAX_DN=0.6,
+                          MPC_LAND_ALT1=0.2, MPC_LAND_ALT2=0.1, MORPH_END_RNG=0.8)
         with SITLSession(ctx.build_dir, out, instance=ctx.instance, params=params) as s:
             gcs = mavlink2.MAVLink(s.link, srcSystem=255, srcComponent=190)
 
@@ -209,6 +215,10 @@ class ManualMorphSuite(Suite):
             stick["switch"] = False
             hold(1)
             motors("airborne_off", False)
+            if case == "landing_speed":
+                ManualMorphSuite.landing_speed(s, stick, wait, hold, listen, operation, arms_open, out)
+                motors("landing_speed_disarmed", True)
+                return
             # Position/Altitude changes must preserve rotor power.
             mode(2)
             hold(1)
@@ -221,8 +231,9 @@ class ManualMorphSuite(Suite):
             wait(lambda: s.height_m < 0.75, "manual descent", 40)
             stick["switch"] = False
             stick["throttle"] = 0
-            hold(0.3)
-            assert operation(0), "switch OFF alone must cancel LAND"
+            # Wait for the debounced state, not 0.3 wall seconds: lockstep time
+            # can advance more slowly while another Gazebo case is running.
+            wait(lambda: operation(0), "switch OFF alone must cancel LAND", 3)
             stick["throttle"] = 0.5
             wait(lambda: s.height_m > 1.5, "switch go-around", 20)
             motors("go_around", False)
@@ -254,3 +265,55 @@ class ManualMorphSuite(Suite):
             motors("rearmed_off", True)
             s.send_command(MAV.MAV_CMD_COMPONENT_ARM_DISARM, 0)
             wait(lambda: not s.armed, "final disarm")
+
+    @staticmethod
+    def landing_speed(s, stick, wait, hold, listen, operation, arms_open, out):
+        samples = []
+
+        def sample():
+            feedback = listen("morph_arm_feedback")
+            angles = [float(x) for x in re.search(r"angle:\s*\[([^]]+)\]", feedback)[1].split(",")]
+            target = listen("morph_arm_setpoint")
+            phase = int(re.search(r"phase:\s*(\d+)", target)[1])
+            position = listen("vehicle_local_position_setpoint")
+            vz = float(re.search(r"\bvz:\s*([-+\d.eE]+|nan)", position)[1])
+            item = dict(boot_ms=s.boot_ms, height=s.height_m, angles=angles, phase=phase, vz=vz)
+            samples.append(item)
+            (out / "landing_speed.json").write_text(json.dumps(samples, indent=2))
+            return item
+
+        # Two cycles also verify that a previous completed fold cannot release
+        # the cap during a new landing request after a go-around.
+        for cycle in range(2):
+            stick["switch"] = True
+            stick["throttle"] = -1.0
+            wait(lambda: operation(2), "landing request")
+            hold(0.5)
+            before = sample()
+            assert max(before["angles"]) < 0.2, before
+            assert 0.18 <= before["vz"] <= 0.201, before
+
+            def folded_and_released():
+                item = sample()
+                # Ignore the angle-boundary transition between topic snapshots.
+                if min(item["angles"]) < 1.05 - 0.06:
+                    assert item["vz"] <= 0.201, item
+                return all(abs(angle - 1.05) <= 0.035 for angle in item["angles"]) and item["vz"] > 0.45
+
+            wait(folded_and_released, "normal descent restored after folding", 40)
+            if cycle == 0:
+                # Center stick must still brake; releasing the limit does not
+                # turn a pilot request into an autonomous fast descent.
+                stick["throttle"] = 0.0
+                hold(0.5)
+                centered = sample()
+                assert abs(centered["vz"]) < 0.12, centered
+                stick["throttle"] = 0.7
+                wait(lambda: operation(0), "throttle go-around after completed fold")
+                wait(lambda: s.height_m > 2.0, "go-around climb", 25)
+                stick["throttle"] = 0.0
+                stick["switch"] = False
+                hold(2)
+                wait(arms_open, "go-around unfold")
+            else:
+                wait(lambda: not s.armed, "landing after restored descent", 45)
